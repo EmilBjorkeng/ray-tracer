@@ -6,12 +6,14 @@ pub struct Material {
     pub texture: Option<Texture>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub enum Texture {
     Checker { a: DVec3, b: DVec3, count: u32 },
     SolidChecker { a: DVec3, b: DVec3, scale: f64 },
 }
 
+#[allow(dead_code)]
 impl Material {
     pub fn solid(colour: DVec3) -> Self {
         Material { colour, texture: None }

@@ -1,19 +1,24 @@
-use glam::{DQuat, DVec3};
+use glam::{DQuat, DVec3, DVec2};
 use minifb::{Key, Scale, Window, WindowOptions};
 use std::time::Instant;
 
 mod render;
-mod camera;
 mod geometry;
 mod material;
 mod object;
 mod ray;
+mod player;
+mod physics;
+mod scene;
+mod text;
 
 use crate::render::render;
-use crate::camera::CameraController;
 use crate::object::Object;
 use crate::geometry::Geometry;
 use crate::material::Material;
+use crate::player::Player;
+use crate::scene::Scene;
+use crate::text::draw_text;
 
 const WIDTH: usize = 320;
 const HEIGHT: usize = 180;
@@ -41,11 +46,7 @@ fn main() {
     let half_h = (FOV_DEG.to_radians() / 2.0).tan();
     let half_w = half_h * WIDTH as f64 / HEIGHT as f64;
 
-    let mut controller = CameraController {
-        pos: DVec3::new(0.0, 2.5, 5.0),
-        yaw: 0.0,
-        pitch: -0.2,
-    };
+    let mut player = Player::new(DVec3::new(0.0, 0.0, 5.0), 0.0, 0.0);
 
     let objects = vec![
         Object::new(
@@ -66,15 +67,43 @@ fn main() {
 
     let light = DVec3::new(1.0, 2.0, 1.0).normalize();
 
+    let scene = Scene { objects, light };
+
     let mut last = Instant::now();
     while window.is_open() && !window.is_key_down(Key::Escape) {
         let dt = last.elapsed().as_secs_f64();
         last = Instant::now();
 
-        controller.update(&window, dt);
-        let camera = controller.camera(half_w, half_h);
+        const TURN_SPEED: f64 = 1.5;
 
-        render(&mut buffer, WIDTH, HEIGHT, &camera, &objects, light);
+        // Turn
+        let mut turn = DVec2::ZERO;
+        if window.is_key_down(Key::Left)  { turn.x -= 1.0; }
+        if window.is_key_down(Key::Right) { turn.x += 1.0; }
+        if window.is_key_down(Key::Up)    { turn.y += 1.0; }
+        if window.is_key_down(Key::Down)  { turn.y -= 1.0; }
+        player.turn(turn.x * TURN_SPEED * dt, turn.y * TURN_SPEED * dt);
+
+        // Walk
+        let mut input = DVec2::ZERO;
+        if window.is_key_down(Key::W) { input.y += 1.0; }
+        if window.is_key_down(Key::S) { input.y -= 1.0; }
+        if window.is_key_down(Key::D) { input.x += 1.0; }
+        if window.is_key_down(Key::A) { input.x -= 1.0; }
+        player.walk(input, dt);
+
+        // Jump
+        if window.is_key_down(Key::Space) { player.jump(); }
+
+        player.update(&scene, dt);
+
+        let camera = player.camera(half_w, half_h);
+
+        render(&mut buffer, WIDTH, HEIGHT, &camera, &scene);
+
+        let info = format!("pos {:+.1} {:+.1} {:+.1}  ground {}", player.position.x, player.position.y, player.position.z, player.on_ground());
+        draw_text(&mut buffer, WIDTH, 10, 10, &info, 0xFFFFFF, 1);
+
         window.update_with_buffer(&buffer, WIDTH, HEIGHT)
             .expect("could not update window");
     }

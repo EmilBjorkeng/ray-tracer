@@ -16,6 +16,7 @@ pub struct SurfaceHit {
     pub uv: DVec2,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub enum Geometry {
     INFPlane,
