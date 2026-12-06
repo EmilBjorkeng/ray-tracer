@@ -1,6 +1,6 @@
-use glam::{DAffine3, DVec3, DQuat};
+use glam::{DAffine3, DQuat, DVec3};
 
-use crate::geometry::{Geometry, SurfaceHit, Aabb};
+use crate::geometry::{Aabb, Geometry, SurfaceHit};
 use crate::material::Material;
 use crate::ray::Ray;
 
@@ -15,16 +15,59 @@ pub struct Object {
 
     to_world: DAffine3,
     to_local: DAffine3,
+    bounds: Aabb,
 }
 
 impl Object {
     pub fn new(geometry: Geometry, material: Material, position: DVec3, rotation: DQuat, scale: DVec3) -> Self {
-        let to_world = DAffine3::from_scale_rotation_translation(scale, rotation, position);
-        Object {
-            position, rotation, scale,
-            geometry, material,
-            to_world, to_local: to_world.inverse(),
-        }
+        assert!(scale.cmpne(DVec3::ZERO).all(), "object scale must be non-zero on every axis");
+
+        let mut obj = Object {
+            position,
+            rotation,
+            scale,
+            geometry,
+            material,
+            to_world: DAffine3::IDENTITY,
+            to_local: DAffine3::IDENTITY,
+            bounds: Aabb { min: DVec3::ZERO, max: DVec3::ZERO },
+        };
+        obj.update_transform();
+        obj
+    }
+
+    fn update_transform(&mut self) {
+        self.to_world = DAffine3::from_scale_rotation_translation(self.scale, self.rotation, self.position);
+        self.to_local = self.to_world.inverse();
+        self.bounds = self.geometry.bounds().transformed(&self.to_world);
+    }
+
+    pub fn position(&self) -> DVec3 {
+        self.position
+    }
+
+    pub fn set_position(&mut self, position: DVec3) {
+        self.position = position;
+        self.update_transform();
+    }
+
+    pub fn rotation(&self) -> DQuat {
+        self.rotation
+    }
+
+    pub fn set_rotation(&mut self, rotation: DQuat) {
+        self.rotation = rotation;
+        self.update_transform();
+    }
+
+    pub fn scale(&self) -> DVec3 {
+        self.scale
+    }
+
+    pub fn set_scale(&mut self, scale: DVec3) {
+        assert!(scale.cmpne(DVec3::ZERO).all(), "object scale must be non-zero on every axis");
+        self.scale = scale;
+        self.update_transform();
     }
 
     pub fn intersect(&self, ray: &Ray, t_min: f64, t_max: f64) -> Option<SurfaceHit> {
@@ -40,7 +83,7 @@ impl Object {
         hit.normal = (self.to_local.matrix3.transpose() * hit.normal).normalize();
         Some(hit)
     }
-    
+
     pub fn closest_point(&self, p: DVec3) -> DVec3 {
         let local = self.to_local.transform_point3(p);
         let c = self.geometry.closest_point(local);
@@ -48,6 +91,6 @@ impl Object {
     }
 
     pub fn bounds(&self) -> Aabb {
-        self.geometry.bounds().transformed(&self.to_world)
+        self.bounds
     }
 }

@@ -1,6 +1,5 @@
 use glam::{DVec2, DVec3, DAffine3};
 
-mod inf_plane;
 mod plane;
 mod sphere;
 mod cube;
@@ -20,7 +19,6 @@ pub struct SurfaceHit {
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub enum Geometry {
-    INFPlane,
     Plane,
     Sphere,
     Cube,
@@ -30,7 +28,6 @@ pub enum Geometry {
 impl Geometry {
     pub fn intersect(&self, ray: &Ray, t_min: f64, t_max: f64) -> Option<SurfaceHit> {
         match self {
-            Geometry::INFPlane => inf_plane::intersect(ray, t_min, t_max),
             Geometry::Plane => plane::intersect(ray, t_min, t_max),
             Geometry::Sphere => sphere::intersect(ray, t_min, t_max),
             Geometry::Cube => cube::intersect(ray, t_min, t_max),
@@ -39,7 +36,6 @@ impl Geometry {
     }
     pub fn closest_point(&self, p: DVec3) -> DVec3 {
         match self {
-            Geometry::INFPlane => inf_plane::closest_point(p),
             Geometry::Plane => plane::closest_point(p),
             Geometry::Sphere => sphere::closest_point(p),
             Geometry::Cube => cube::closest_point(p),
@@ -48,7 +44,6 @@ impl Geometry {
     }
     pub fn bounds(&self) -> Aabb {
         match self {
-            Geometry::INFPlane => inf_plane::bounds(),
             Geometry::Plane => plane::bounds(),
             Geometry::Sphere => sphere::bounds(),
             Geometry::Cube => cube::bounds(),
