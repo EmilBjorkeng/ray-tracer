@@ -1,12 +1,16 @@
-use glam::{DVec3};
+use glam::DVec3;
 
 use crate::object::Object;
+use crate::light::{DirectionalLight, Light};
 use crate::ray::Ray;
 use crate::geometry::SurfaceHit;
 
+pub const EPS: f64 = 1e-6;
+
 pub struct Scene {
     pub objects: Vec<Object>,
-    pub light: DVec3,
+    pub lights: Vec<Light>,
+    pub directional_light: Option<DirectionalLight>,
 }
 
 impl Scene {
@@ -24,5 +28,18 @@ impl Scene {
 
     pub fn any_hit(&self, ray: &Ray, t_min: f64, t_max: f64) -> bool {
         self.objects.iter().any(|obj| obj.intersect(ray, t_min, t_max).is_some())
+    }
+
+    pub fn light_contribution(&self, p: DVec3, n: DVec3, l: DVec3, max_t: f64, radiance: DVec3) -> DVec3 {
+        let diffuse = n.dot(l).max(0.0);
+        if diffuse <= 0.0 {
+            return DVec3::ZERO;
+        }
+        let shadow_ray = Ray { origin: p + n * EPS, direction: l };
+        if self.any_hit(&shadow_ray, EPS, max_t) {
+            DVec3::ZERO
+        } else {
+            diffuse * radiance
+        }
     }
 }

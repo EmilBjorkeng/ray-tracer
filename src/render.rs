@@ -2,7 +2,8 @@ use glam::{DVec3, DMat4};
 use rayon::prelude::*;
 
 use crate::ray::Ray;
-use crate::scene::Scene;
+use crate::scene::{Scene, EPS};
+use crate::light::AMBIENT;
 
 pub struct Camera {
     pub pos: DVec3,
@@ -17,11 +18,8 @@ fn to_u32(c: DVec3) -> u32 {
     (f(c.x) << 16) | (f(c.y) << 8) | f(c.z)
 }
 
-const EPS: f64 = 1e-6;
-const AMBIENT: f64 = 0.1;
-
 fn trace_ray(ray: &Ray, scene: &Scene) -> DVec3 {
-    let Some((hit, obj)) = Scene::closest_hit(scene, ray, EPS, f64::INFINITY) else {
+    let Some((hit, obj)) = scene.closest_hit(ray, EPS, f64::INFINITY) else {
         return sky(ray.direction);
     };
 
@@ -29,11 +27,29 @@ fn trace_ray(ray: &Ray, scene: &Scene) -> DVec3 {
 
     let n = if hit.normal.dot(ray.direction) > 0.0 { -hit.normal } else { hit.normal };
 
-    let diffuse = n.dot(scene.light).max(0.0);
+    let mut direct = DVec3::ZERO;
 
-    let shadow_ray = Ray { origin: p + n * EPS, direction: scene.light };
-    let lit = diffuse > 0.0 && !Scene::any_hit(scene, &shadow_ray, EPS, f64::INFINITY);
-    let direct = if lit { diffuse } else { 0.0 };
+    // Directional light (sun)
+    if let Some(sun) = &scene.directional_light {
+        direct += scene.light_contribution(
+            p, n, sun.direction,
+            f64::INFINITY,
+            sun.intensity * sun.color,
+        );
+    }
+
+    // Point lights
+    for light in &scene.lights {
+        let to_light = light.position - p;
+        let dist = to_light.length();
+        let falloff = 1.0 / (dist * dist);
+
+        direct += scene.light_contribution(
+            p, n, to_light / dist,
+            dist - EPS,
+            light.intensity * falloff * light.color,
+        );
+    }
 
     obj.material.albedo(hit.uv, p, n) * (AMBIENT + (1.0 - AMBIENT) * direct)
 }

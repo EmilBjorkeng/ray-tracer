@@ -1,4 +1,4 @@
-use glam::{DQuat, DVec3, DVec2};
+use glam::{DQuat, DVec3, DVec2, U8Vec3};
 use minifb::{Key, Scale, Window, WindowOptions};
 use std::time::Instant;
 
@@ -11,6 +11,7 @@ mod player;
 mod physics;
 mod scene;
 mod text;
+mod light;
 
 use crate::render::render;
 use crate::object::Object;
@@ -19,6 +20,7 @@ use crate::material::Material;
 use crate::player::Player;
 use crate::scene::Scene;
 use crate::text::draw_text;
+use crate::light::{DirectionalLight, Light};
 
 const WIDTH: usize = 320;
 const HEIGHT: usize = 180;
@@ -65,9 +67,21 @@ fn main() {
         ),
     ];
 
-    let light = DVec3::new(1.0, 2.0, 1.0).normalize();
+    let sun = DirectionalLight {
+        direction: DVec3::new(2.0, 4.0, 2.0).normalize(),
+        intensity: 1.0,
+        color: DVec3::ONE,
+    };
 
-    let scene = Scene { objects, light };
+    let lights = vec![
+        Light {
+            position: DVec3::new(-2.0, 2.0, -2.0),
+            intensity: 2.0,
+            color: DVec3::new(0.0, 0.0, 1.0),
+        },
+    ];
+
+    let scene = Scene { objects, lights, directional_light: Some(sun) };
 
     let mut last = Instant::now();
     while window.is_open() && !window.is_key_down(Key::Escape) {
