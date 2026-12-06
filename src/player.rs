@@ -2,9 +2,9 @@ use glam::{DVec3, DVec2, DMat3, DMat4};
 use std::f64::consts::TAU;
 
 use crate::render::Camera;
-use crate::physics::{self, GRAVITY};
+use crate::physics::{self, GRAVITY, FRICTION, AIR_FRICTION};
 use crate::scene::Scene;
-use crate::ray::Ray;
+use crate::geometry::Aabb;
 
 pub struct Player {
     pub position: DVec3,
@@ -27,11 +27,16 @@ impl Default for Player {
 }
 
 impl Player {
+    const RADIUS: f64 = 0.35;
+    const HEIGHT: f64 = 1.8;
     const EYE_HEIGHT: f64 = 1.7;
-    const SPEED: f64 = 3.0;
+
+    const SPEED: f64 = 4.0;
     const JUMP_SPEED: f64 = 6.0;
+
     const TERMINAL_SPEED: f64 = 50.0;
     const DRAG: f64 = GRAVITY / (Self::TERMINAL_SPEED * Self::TERMINAL_SPEED);
+    const MAX_SLOPE_COS: f64 = 0.7;
 
     pub fn new(position: DVec3, yaw: f64, pitch: f64) -> Self {
         Player {
@@ -54,7 +59,10 @@ impl Player {
         let input = input.clamp_length_max(1.0);
         let flat_fwd = DVec3::new(self.yaw.sin(), 0.0, -self.yaw.cos());
         let flat_right = DVec3::new(self.yaw.cos(), 0.0, self.yaw.sin());
-        self.position += (flat_right * input.x + flat_fwd * input.y) * Self::SPEED * dt;
+
+        let friction = if self.on_ground { FRICTION } else { AIR_FRICTION };
+        let accel = Self::SPEED * friction;
+        self.velocity += (flat_right * input.x + flat_fwd * input.y) * accel * dt;
     }
 
     pub fn turn(&mut self, yaw: f64, pitch: f64) {
@@ -68,30 +76,62 @@ impl Player {
     }
 
     pub fn update(&mut self, scene: &Scene, dt: f64) {
-        const SKIN: f64 = 0.05;
-        self.on_ground = false;
-
         self.velocity.y -= GRAVITY * dt;
         self.velocity = physics::apply_drag(self.velocity, Self::DRAG, dt);
-    
-        // Ground collition
-        let step = self.velocity * dt;
-        let ground = if self.velocity.y <= 0.0 {
-            let ray = Ray {
-                origin: self.position + DVec3::new(step.x, SKIN, step.z),
-                direction: -DVec3::Y,
-            };
-            scene.closest_hit(&ray, 0.0, SKIN - step.y)
-        } else {
-            None
-        };
 
-        // Update position
-        self.position += step;
-        if let Some((hit, _)) = ground {
-            self.position.y = self.position.y - step.y + SKIN - hit.t;
-            self.velocity.y = 0.0;
-            self.on_ground = true;
+        let friction = if self.on_ground { FRICTION } else { AIR_FRICTION };
+        let damping = (-friction * dt).exp();
+        self.velocity.x *= damping;
+        self.velocity.z *= damping;
+    
+        let step = self.velocity * dt;
+        let substeps = (step.length() / (Self::RADIUS * 0.5)).ceil().max(1.0) as usize;
+        let sub = step / substeps as f64;
+
+        self.on_ground = false;
+        for _ in 0..substeps {
+            self.position += sub;
+            self.resolve_collisions(scene);
+        }
+    }
+
+    fn capsule_bounds(&self) -> Aabb {
+        let r = DVec3::new(Self::RADIUS, 0.0, Self::RADIUS);
+        Aabb {
+            min: self.position - r,
+            max: self.position + r + DVec3::Y * Self::HEIGHT,
+        }
+    }
+
+    fn resolve_collisions(&mut self, scene: &Scene) {
+        for _ in 0..4 {
+            let mut pushed = false;
+            for obj in &scene.objects {
+                if !self.capsule_bounds().overlaps(&obj.bounds()) {
+                    continue;
+                }
+                let a = self.position + DVec3::Y * Self::RADIUS;
+                let b = self.position + DVec3::Y * (Self::HEIGHT - Self::RADIUS);
+                let (s, c) = physics::capsule_contact(a, b, obj);
+
+                let offset = s - c;
+                let dist = offset.length();
+                if dist < Self::RADIUS && dist > 1e-9 {
+                    let normal = offset / dist;
+                    self.position += normal * (Self::RADIUS - dist);
+                    let into = self.velocity.dot(normal);
+                    if into < 0.0 {
+                        self.velocity -= normal * into;
+                    }
+                    if normal.y > Self::MAX_SLOPE_COS {
+                        self.on_ground = true;
+                    }
+                    pushed = true;
+                }
+            }
+            if !pushed {
+                break;
+            }
         }
     }
 

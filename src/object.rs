@@ -1,6 +1,6 @@
 use glam::{DAffine3, DVec3, DQuat};
 
-use crate::geometry::{Geometry, SurfaceHit};
+use crate::geometry::{Geometry, SurfaceHit, Aabb};
 use crate::material::Material;
 use crate::ray::Ray;
 
@@ -12,6 +12,7 @@ pub struct Object {
 
     pub geometry: Geometry,
     pub material: Material,
+
     to_world: DAffine3,
     to_local: DAffine3,
 }
@@ -38,5 +39,15 @@ impl Object {
         // Convert the normal back to world space
         hit.normal = (self.to_local.matrix3.transpose() * hit.normal).normalize();
         Some(hit)
+    }
+    
+    pub fn closest_point(&self, p: DVec3) -> DVec3 {
+        let local = self.to_local.transform_point3(p);
+        let c = self.geometry.closest_point(local);
+        self.to_world.transform_point3(c)
+    }
+
+    pub fn bounds(&self) -> Aabb {
+        self.geometry.bounds().transformed(&self.to_world)
     }
 }

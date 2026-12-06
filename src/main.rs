@@ -20,6 +20,8 @@ use crate::player::Player;
 use crate::scene::Scene;
 use crate::text::draw_text;
 
+use crate::physics::{FRICTION, AIR_FRICTION};
+
 const WIDTH: usize = 320;
 const HEIGHT: usize = 180;
 const FOV_DEG: f64 = 60.0;
@@ -101,7 +103,10 @@ fn main() {
 
         render(&mut buffer, WIDTH, HEIGHT, &camera, &scene);
 
-        let info = format!("pos {:+.1} {:+.1} {:+.1}  ground {}", player.position.x, player.position.y, player.position.z, player.on_ground());
+        let info = format!(
+            "pos {:+.1} {:+.1} {:+.1} ground {}\nvel {:+.1} {:+.1} {:+.1} fric {:.1}",
+            player.position.x, player.position.y, player.position.z, player.on_ground(),
+            player.velocity.x, player.velocity.y, player.velocity.z, if player.on_ground() { FRICTION } else { AIR_FRICTION });
         draw_text(&mut buffer, WIDTH, 10, 10, &info, 0xFFFFFF, 1);
 
         window.update_with_buffer(&buffer, WIDTH, HEIGHT)
