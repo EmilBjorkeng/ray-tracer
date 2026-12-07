@@ -83,7 +83,7 @@ impl Player {
         let damping = (-friction * dt).exp();
         self.velocity.x *= damping;
         self.velocity.z *= damping;
-    
+
         let step = self.velocity * dt;
         let substeps = (step.length() / (Self::RADIUS * 0.5)).ceil().max(1.0) as usize;
         let sub = step / substeps as f64;

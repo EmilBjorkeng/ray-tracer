@@ -3,7 +3,7 @@ use rayon::prelude::*;
 
 use crate::ray::Ray;
 use crate::scene::{Scene, EPS};
-use crate::light::AMBIENT;
+use crate::light::{AMBIENT, DirectionalLight};
 
 pub struct Camera {
     pub pos: DVec3,
@@ -20,7 +20,7 @@ fn to_u32(c: DVec3) -> u32 {
 
 fn trace_ray(ray: &Ray, scene: &Scene) -> DVec3 {
     let Some((hit, obj)) = scene.closest_hit(ray, EPS, f64::INFINITY) else {
-        return sky(ray.direction);
+        return sky(ray.direction, scene.directional_light.as_ref());
     };
 
     let p = ray.origin + ray.direction * hit.t;
@@ -51,12 +51,25 @@ fn trace_ray(ray: &Ray, scene: &Scene) -> DVec3 {
         );
     }
 
-    obj.material.albedo(hit.uv, p, n) * (AMBIENT + (1.0 - AMBIENT) * direct)
+    obj.material.albedo(hit.uv, n) * (AMBIENT + (1.0 - AMBIENT) * direct)
 }
 
-fn sky(dir: DVec3) -> DVec3 {
+fn sky(dir: DVec3, sun: Option<&DirectionalLight>) -> DVec3 {
+    let dir = dir.normalize();
+
+    // Sky gradient
     let k = 0.5 * (dir.y + 1.0);
-    DVec3::ONE.lerp(DVec3::new(0.5, 0.7, 1.0), k)
+    let color = DVec3::ONE.lerp(DVec3::new(0.5, 0.7, 1.0), k);
+
+    let Some(sun) = sun else {
+        return color;
+    };
+
+    let cos_angle = dir.dot(sun.direction);
+
+    // Sun
+    let glow = cos_angle.max(0.0).powf(256.0);
+    color + sun.color * sun.intensity * glow * 0.5
 }
 
 pub fn render(buffer: &mut [u32], width: usize, height: usize, camera: &Camera, scene: &Scene) {

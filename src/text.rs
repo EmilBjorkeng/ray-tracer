@@ -37,3 +37,8 @@ pub fn draw_text(buffer: &mut [u32], width: usize, x: usize, y: usize, text: &st
         col += 1;
     }
 }
+
+pub fn text_width(text: &str, scale: usize) -> usize {
+    let longest_line = text.lines().map(|l| l.chars().count()).max().unwrap_or(0);
+    longest_line * 8 * scale
+}

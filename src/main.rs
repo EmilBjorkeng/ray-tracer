@@ -1,6 +1,7 @@
-use glam::{DQuat, DVec3, DVec2, U8Vec3};
+use glam::{DQuat, DVec3, DVec2, EulerRot};
 use minifb::{Key, Scale, Window, WindowOptions};
 use std::time::Instant;
+use std::f64::consts::PI;
 
 mod render;
 mod geometry;
@@ -12,6 +13,7 @@ mod physics;
 mod scene;
 mod text;
 mod light;
+mod fps;
 
 use crate::render::render;
 use crate::object::Object;
@@ -19,8 +21,9 @@ use crate::geometry::Geometry;
 use crate::material::Material;
 use crate::player::Player;
 use crate::scene::Scene;
-use crate::text::draw_text;
+use crate::text::{draw_text, text_width};
 use crate::light::{DirectionalLight, Light};
+use crate::fps::FpsCounter;
 
 const WIDTH: usize = 320;
 const HEIGHT: usize = 180;
@@ -60,9 +63,16 @@ fn main() {
         ),
         Object::new(
             Geometry::Plane,
-            Material::solid_checker(hex(0xCCCCCC), hex(0x4D4D4D), 1.0),
+            Material::checker(hex(0xCCCCCC), hex(0x4D4D4D), 20),
             DVec3::ZERO,
             DQuat::IDENTITY,
+            DVec3::splat(10.0),
+        ),
+        Object::new(
+            Geometry::Plane,
+            Material::checker(hex(0xCCCCCC), hex(0x4D4D4D), 20),
+            DVec3::new(0.0, 10.0, -10.0),
+            DQuat::from_euler(EulerRot::YXZ, 0.0, PI/2.0, 0.0),
             DVec3::splat(10.0),
         ),
     ];
@@ -76,7 +86,7 @@ fn main() {
     let lights = vec![
         Light {
             position: DVec3::new(-2.0, 2.0, -2.0),
-            intensity: 2.0,
+            intensity: 10.0,
             color: DVec3::new(0.0, 0.0, 1.0),
         },
     ];
@@ -84,9 +94,12 @@ fn main() {
     let scene = Scene { objects, lights, directional_light: Some(sun) };
 
     let mut last = Instant::now();
+    let mut fps_counter = FpsCounter::new();
+
     while window.is_open() && !window.is_key_down(Key::Escape) {
         let dt = last.elapsed().as_secs_f64();
         last = Instant::now();
+        fps_counter.update(dt);
 
         const TURN_SPEED: f64 = 1.5;
 
@@ -116,10 +129,14 @@ fn main() {
         render(&mut buffer, WIDTH, HEIGHT, &camera, &scene);
 
         let info = format!(
-            "pos {:+.1} {:+.1} {:+.1} ground {}\nvel {:+.1} {:+.1} {:+.1}",
-            player.position.x, player.position.y, player.position.z, player.on_ground(),
-            player.velocity.x, player.velocity.y, player.velocity.z);
+            "pos {:+.1} {:+.1} {:+.1}\nvel {:+.1} {:+.1} {:+.1}\nground {}",
+            player.position.x, player.position.y, player.position.z,
+            player.velocity.x, player.velocity.y, player.velocity.z,
+            player.on_ground());
         draw_text(&mut buffer, WIDTH, 10, 10, &info, 0xFFFFFF, 1);
+
+        let fps_string = format!("fps: {:.1}", fps_counter.fps);
+        draw_text(&mut buffer, WIDTH, WIDTH - text_width(&fps_string, 1) - 10, 10, &fps_string, 0xFFFFFF, 1);
 
         window.update_with_buffer(&buffer, WIDTH, HEIGHT)
             .expect("could not update window");
