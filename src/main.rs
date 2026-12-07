@@ -57,21 +57,22 @@ fn main() -> Result<(), Box<dyn Error>> {
     let objects = vec![
         Object::new(
             Geometry::Sphere,
-            Material::solid(hex(0x10C0D4)),
+            Material::solid(hex(0x10C0D4), 1.0),
             DVec3::new(0.0, 2.0, 0.0),
             DQuat::IDENTITY,
             DVec3::splat(1.0),
         ),
         Object::new(
             Geometry::Plane,
-            Material::checker(hex(0xCCCCCC), hex(0x4D4D4D), 20),
+            Material::checker(hex(0xCCCCCC), hex(0x4D4D4D), 20, 0.0),
             DVec3::ZERO,
             DQuat::IDENTITY,
             DVec3::splat(10.0),
         ),
         Object::new(
             Geometry::Plane,
-            Material::image_texture("assets/capri.png")?,
+            Material::checker(hex(0xCCCCCC), hex(0x4D4D4D), 20, 0.0),
+            //Material::image_texture("assets/capri.png", 0.0)?,
             DVec3::new(0.0, 10.0, -10.0),
             DQuat::from_euler(EulerRot::YXZ, 0.0, PI/2.0, 0.0),
             DVec3::splat(10.0),
@@ -81,14 +82,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let sun = DirectionalLight {
         direction: DVec3::new(2.0, 4.0, 2.0).normalize(),
         intensity: 1.0,
-        color: DVec3::ONE,
+        colour: DVec3::ONE,
     };
 
     let lights = vec![
         Light {
             position: DVec3::new(-2.0, 2.0, -2.0),
             intensity: 10.0,
-            color: DVec3::new(0.0, 0.0, 1.0),
+            colour: DVec3::new(0.0, 0.0, 1.0),
         },
     ];
 

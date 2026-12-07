@@ -7,6 +7,7 @@ use std::sync::Arc;
 pub struct Material {
     pub colour: DVec3,
     pub texture: Option<Texture>,
+    pub reflectivity: f64,
 }
 
 #[allow(dead_code)]
@@ -18,35 +19,35 @@ pub enum Texture {
 
 #[allow(dead_code)]
 impl Material {
-    pub fn solid(colour: DVec3) -> Self {
-        Material { colour, texture: None }
+    pub fn solid(colour: DVec3, reflectivity: f64) -> Self {
+        Material {colour, texture: None, reflectivity}
     }
 
-    pub fn checker(a: DVec3, b: DVec3, count: u32) -> Self {
+    pub fn checker(a: DVec3, b: DVec3, count: u32, reflectivity: f64) -> Self {
         assert!(count > 0, "checker count must be at least 1");
         Material {
-            colour: DVec3::ONE,
             texture: Some(Texture::Checker { a, b, count }),
+            ..Self::solid(DVec3::ONE, reflectivity)
         }
     }
 
-    pub fn image_texture(path: impl AsRef<Path>) -> image::ImageResult<Self> {
+    pub fn image_texture(path: impl AsRef<Path>, reflectivity: f64) -> image::ImageResult<Self> {
         Ok(Material {
-            colour: DVec3::ONE,
             texture: Some(Texture::Imagetexture(ImageData::load(path.as_ref())?)),
+            ..Self::solid(DVec3::ONE, reflectivity)
         })
     }
 
-    pub fn albedo(&self, uv: DVec2, normal: DVec3) -> DVec3 {
+    pub fn albedo(&self, uv: DVec2) -> DVec3 {
         match &self.texture {
-            Some(tex) => self.colour * tex.sample(uv, normal),
+            Some(tex) => self.colour * tex.sample(uv),
             None => self.colour,
         }
     }
 }
 
 impl Texture {
-    pub fn sample(&self, uv: DVec2, normal: DVec3) -> DVec3 {
+    pub fn sample(&self, uv: DVec2) -> DVec3 {
         match self {
             Texture::Checker { a, b, count } => {
                 let n = *count as f64;

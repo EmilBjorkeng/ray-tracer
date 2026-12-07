@@ -5,6 +5,8 @@ use crate::ray::Ray;
 use crate::scene::{Scene, EPS};
 use crate::light::{AMBIENT, DirectionalLight};
 
+const MAX_DEPTH: u32 = 16;
+
 pub struct Camera {
     pub pos: DVec3,
     pub cam_to_world: DMat4,
@@ -12,19 +14,39 @@ pub struct Camera {
     pub half_h: f64,
 }
 
+fn linear_to_srgb(c: f64) -> f64 {
+    if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
 fn to_u32(c: DVec3) -> u32 {
     let c = c.clamp(DVec3::ZERO, DVec3::ONE);
-    let f = |v: f64| (v.sqrt() * 255.0) as u32;
+    let f = |v: f64| (linear_to_srgb(v) * 255.0 + 0.5) as u32;
     (f(c.x) << 16) | (f(c.y) << 8) | f(c.z)
 }
 
-fn trace_ray(ray: &Ray, scene: &Scene) -> DVec3 {
+fn reflect(d: DVec3, n: DVec3) -> DVec3 {
+    d - 2.0 * d.dot(n) * n
+}
+
+fn schlick(cos_theta: f64, f0: f64) -> f64 {
+    f0 + (1.0 - f0) * (1.0 - cos_theta).powi(5)
+}
+
+fn trace_ray(scene: &Scene, ray: &Ray, depth: u32) -> DVec3 {
+    if depth == 0 {
+        return DVec3::ZERO;
+    }
+
     let Some((hit, obj)) = scene.closest_hit(ray, EPS, f64::INFINITY) else {
         return sky(ray.direction, scene.directional_light.as_ref());
     };
 
+    let mat = &obj.material;
     let p = ray.origin + ray.direction * hit.t;
-
     let n = if hit.normal.dot(ray.direction) > 0.0 { -hit.normal } else { hit.normal };
 
     let mut direct = DVec3::ZERO;
@@ -34,7 +56,7 @@ fn trace_ray(ray: &Ray, scene: &Scene) -> DVec3 {
         direct += scene.light_contribution(
             p, n, sun.direction,
             f64::INFINITY,
-            sun.intensity * sun.color,
+            sun.intensity * sun.colour,
         );
     }
 
@@ -47,11 +69,24 @@ fn trace_ray(ray: &Ray, scene: &Scene) -> DVec3 {
         direct += scene.light_contribution(
             p, n, to_light / dist,
             dist - EPS,
-            light.intensity * falloff * light.color,
+            light.intensity * falloff * light.colour,
         );
     }
 
-    obj.material.albedo(hit.uv, n) * (AMBIENT + (1.0 - AMBIENT) * direct)
+    let diffuse = obj.material.albedo(hit.uv) * (AMBIENT + (1.0 - AMBIENT) * direct);
+
+    if mat.reflectivity == 0.0 {
+        return diffuse;
+    }
+
+    let d = ray.direction.normalize();
+    let cos_theta = (-d).dot(n).clamp(0.0, 1.0);
+    let f = schlick(cos_theta, mat.reflectivity);
+
+    let r = reflect(d, n);
+    let reflected = trace_ray(scene, &Ray { origin: p, direction: r }, depth - 1);
+
+    (1.0 - f) * diffuse + f * reflected
 }
 
 fn sky(dir: DVec3, sun: Option<&DirectionalLight>) -> DVec3 {
@@ -59,17 +94,17 @@ fn sky(dir: DVec3, sun: Option<&DirectionalLight>) -> DVec3 {
 
     // Sky gradient
     let k = 0.5 * (dir.y + 1.0);
-    let color = DVec3::ONE.lerp(DVec3::new(0.5, 0.7, 1.0), k);
+    let colour = DVec3::ONE.lerp(DVec3::new(0.5, 0.7, 1.0), k);
 
     let Some(sun) = sun else {
-        return color;
+        return colour;
     };
 
     let cos_angle = dir.dot(sun.direction);
 
     // Sun
     let glow = cos_angle.max(0.0).powf(256.0);
-    color + sun.color * sun.intensity * glow * 0.5
+    colour + sun.colour * sun.intensity * glow * 0.5
 }
 
 pub fn render(buffer: &mut [u32], width: usize, height: usize, camera: &Camera, scene: &Scene) {
@@ -84,7 +119,7 @@ pub fn render(buffer: &mut [u32], width: usize, height: usize, camera: &Camera, 
                 let dir_cam = DVec3::new(u, v, -1.0);
                 let dir = camera.cam_to_world.transform_vector3(dir_cam).normalize();
 
-                *pixel = to_u32(trace_ray(&Ray { origin: camera.pos, direction: dir }, &scene));
+                *pixel = to_u32(trace_ray(&scene, &Ray { origin: camera.pos, direction: dir }, MAX_DEPTH));
             }
         });
 }
