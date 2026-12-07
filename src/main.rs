@@ -2,6 +2,7 @@ use glam::{DQuat, DVec3, DVec2, EulerRot};
 use minifb::{Key, Scale, Window, WindowOptions};
 use std::time::Instant;
 use std::f64::consts::PI;
+use std::error::Error;
 
 mod render;
 mod geometry;
@@ -36,7 +37,7 @@ pub const fn hex(rgb: u32) -> DVec3 {
     DVec3::new(r, g, b)
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn Error>> {
     let mut buffer = vec![0u32; WIDTH * HEIGHT];
 
     let options = WindowOptions {
@@ -70,7 +71,7 @@ fn main() {
         ),
         Object::new(
             Geometry::Plane,
-            Material::checker(hex(0xCCCCCC), hex(0x4D4D4D), 20),
+            Material::image_texture("assets/capri.png")?,
             DVec3::new(0.0, 10.0, -10.0),
             DQuat::from_euler(EulerRot::YXZ, 0.0, PI/2.0, 0.0),
             DVec3::splat(10.0),
@@ -141,4 +142,6 @@ fn main() {
         window.update_with_buffer(&buffer, WIDTH, HEIGHT)
             .expect("could not update window");
     }
+
+    Ok(())
 }

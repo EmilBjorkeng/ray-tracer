@@ -1,4 +1,7 @@
 use glam::{DVec2, DVec3};
+use std::fmt;
+use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct Material {
@@ -10,6 +13,7 @@ pub struct Material {
 #[derive(Debug, Clone)]
 pub enum Texture {
     Checker { a: DVec3, b: DVec3, count: u32 },
+    Imagetexture(ImageData),
 }
 
 #[allow(dead_code)]
@@ -24,6 +28,13 @@ impl Material {
             colour: DVec3::ONE,
             texture: Some(Texture::Checker { a, b, count }),
         }
+    }
+
+    pub fn image_texture(path: impl AsRef<Path>) -> image::ImageResult<Self> {
+        Ok(Material {
+            colour: DVec3::ONE,
+            texture: Some(Texture::Imagetexture(ImageData::load(path.as_ref())?)),
+        })
     }
 
     pub fn albedo(&self, uv: DVec2, normal: DVec3) -> DVec3 {
@@ -45,6 +56,56 @@ impl Texture {
                 let even = (cell.x as u32 + cell.y as u32).is_multiple_of(2);
                 if even { *a } else { *b }
             }
+            Texture::Imagetexture(img) => img.sample(uv),
         }
+    }
+}
+
+fn srgb_to_linear(c: f64) -> f64 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+#[derive(Clone)]
+pub struct ImageData {
+    width: u32,
+    height: u32,
+    pixels: Arc<[DVec3]>,
+}
+
+impl fmt::Debug for ImageData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ImageData")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ImageData {
+    pub fn load(path: &Path) -> image::ImageResult<Self> {
+        let img = image::open(path)?.to_rgb8();
+        let (width, height) = img.dimensions();
+        let pixels = img
+            .pixels()
+            .map(|p| {
+                DVec3::new(
+                    srgb_to_linear(p[0] as f64 / 255.0),
+                    srgb_to_linear(p[1] as f64 / 255.0),
+                    srgb_to_linear(p[2] as f64 / 255.0),
+                )
+            })
+            .collect();
+        Ok(ImageData { width, height, pixels })
+    }
+
+    fn sample(&self, uv: DVec2) -> DVec3 {
+        let t = (uv + 1.0) * 0.5;
+        let x = ((t.x * self.width as f64) as u32).min(self.width - 1);
+        let y = (((1.0 - t.y) * self.height as f64) as u32).min(self.height - 1);
+        self.pixels[(y * self.width + x) as usize]
     }
 }

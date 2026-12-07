@@ -27,7 +27,7 @@ pub(super) fn intersect(ray: &Ray, t_min: f64, t_max: f64) -> Option<SurfaceHit>
         return None;
     }
 
-    Some(SurfaceHit { t, normal: DVec3::Y, uv: DVec2::new(x, z) })
+    Some(SurfaceHit { t, normal: DVec3::Y, uv: DVec2::new(x, -z) })
 }
 
 pub(super) fn closest_point(p: DVec3) -> DVec3 {
