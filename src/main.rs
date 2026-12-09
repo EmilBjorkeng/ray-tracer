@@ -16,6 +16,7 @@ mod scene;
 mod text;
 mod light;
 mod fps;
+mod bvh;
 
 use crate::render::render;
 use crate::object::Object;

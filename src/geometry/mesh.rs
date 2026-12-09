@@ -5,13 +5,14 @@ use std::path::Path;
 use super::SurfaceHit;
 use crate::ray::Ray;
 use crate::geometry::Aabb;
+use crate::bvh::Bvh;
 
 #[derive(Debug, Clone)]
 pub struct Mesh {
     positions: Vec<DVec3>,
     uvs: Vec<DVec2>,
     faces: Vec<[u32; 3]>,
-    bounds: Aabb,
+    bvh: Bvh,
 }
 
 impl Mesh {
@@ -56,14 +57,19 @@ impl Mesh {
             return Err(format!("{}: no triangles in file", path.display()).into());
         }
 
-        // Compute the bounds
-        let (min, max) = positions.iter().fold(
-            (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
-            |(lo, hi), &p| (lo.min(p), hi.max(p)),
-        );
-        let bounds = Aabb { min, max };
-
-        Ok(Self { positions, uvs, faces, bounds })
+        let tri_bounds: Vec<Aabb> = faces
+            .iter()
+            .map(|f| {
+                let (a, b, c) = (
+                    positions[f[0] as usize],
+                    positions[f[1] as usize],
+                    positions[f[2] as usize],
+                );
+                Aabb { min: a.min(b).min(c), max: a.max(b).max(c) }
+            })
+            .collect();
+        let bvh = Bvh::build(&tri_bounds);
+        Ok(Self { positions, uvs, faces, bvh })
     }
 
     fn triangle(&self, f: [u32; 3]) -> (DVec3, DVec3, DVec3) {
@@ -75,18 +81,11 @@ impl Mesh {
     }
 
     pub(super) fn intersect(&self, ray: &Ray, t_min: f64, t_max: f64) -> Option<SurfaceHit> {
-        let mut closest = t_max;
-        let mut best: Option<(usize, f64, f64)> = None;
+        let (t, (i, u, v)) = self.bvh.intersect(ray, t_min, t_max, |i, closest| {
+            let (a, b, c) = self.triangle(self.faces[i]);
+            intersect_triangle(ray, a, b, c, t_min, closest).map(|(t, u, v)| (t, (i, u, v)))
+        })?;
 
-        for (i, &f) in self.faces.iter().enumerate() {
-            let (a, b, c) = self.triangle(f);
-            if let Some((t, u, v)) = intersect_triangle(ray, a, b, c, t_min, closest) {
-                closest = t;
-                best = Some((i, u, v));
-            }
-        }
-
-        let (i, u, v) = best?;
         let f = self.faces[i];
         let (a, b, c) = self.triangle(f);
         let w = 1.0 - u - v;
@@ -96,20 +95,22 @@ impl Mesh {
             + u * self.uvs[f[1] as usize]
             + v * self.uvs[f[2] as usize];
 
-        Some(SurfaceHit { t: closest, normal, uv })
+        Some(SurfaceHit { t, normal, uv })
     }
+
     pub(super) fn closest_point(&self, p: DVec3) -> DVec3 {
-        self.faces
-            .iter()
-            .map(|&f| {
-                let (a, b, c) = self.triangle(f);
-                closest_point_on_triangle(p, a, b, c)
+        self.bvh
+            .closest(p, |i| {
+                let (a, b, c) = self.triangle(self.faces[i]);
+                let q = closest_point_on_triangle(p, a, b, c);
+                (p.distance_squared(q), q)
             })
-            .min_by(|x, y| p.distance_squared(*x).total_cmp(&p.distance_squared(*y)))
+            .map(|(_, q)| q)
             .expect("mesh has at least one face")
     }
+
     pub(super) fn bounds(&self) -> Aabb {
-        self.bounds
+        self.bvh.bounds()
     }
 }
 
