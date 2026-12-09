@@ -31,7 +31,7 @@ fn schlick(cos_theta: f64, f0: DVec3, f90: f64) -> DVec3 {
 
 fn trace_ray(scene: &Scene, ray: &Ray, depth: u32) -> DVec3 {
     if depth == 0 {
-        return sky(ray.direction, scene.directional_light.as_ref());
+        return DVec3::ZERO;
     }
 
     let Some((hit, obj)) = scene.closest_hit(ray, EPS, f64::INFINITY) else {
@@ -120,7 +120,7 @@ pub fn render(buffer: &mut [u32], width: usize, height: usize, camera: &Camera, 
                 let dir_cam = DVec3::new(u, v, -1.0);
                 let dir = camera.cam_to_world.transform_vector3(dir_cam).normalize();
 
-                *pixel = to_u32(trace_ray(&scene, &Ray { origin: camera.pos, direction: dir }, MAX_DEPTH));
+                *pixel = to_u32(trace_ray(scene, &Ray { origin: camera.pos, direction: dir }, MAX_DEPTH));
             }
         });
 }
