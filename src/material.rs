@@ -7,7 +7,8 @@ use std::sync::Arc;
 pub struct Material {
     pub colour: DVec3,
     pub texture: Option<Texture>,
-    pub reflectivity: f64,
+    pub specular: f64,
+    pub metallic: f64,
 }
 
 #[allow(dead_code)]
@@ -19,23 +20,33 @@ pub enum Texture {
 
 #[allow(dead_code)]
 impl Material {
-    pub fn solid(colour: DVec3, reflectivity: f64) -> Self {
-        Material {colour, texture: None, reflectivity}
+    pub fn solid(colour: DVec3) -> Self {
+        Material {colour, texture: None, specular: 0.0, metallic: 0.0}
     }
 
-    pub fn checker(a: DVec3, b: DVec3, count: u32, reflectivity: f64) -> Self {
+    pub fn checker(a: DVec3, b: DVec3, count: u32) -> Self {
         assert!(count > 0, "checker count must be at least 1");
         Material {
             texture: Some(Texture::Checker { a, b, count }),
-            ..Self::solid(DVec3::ONE, reflectivity)
+            ..Self::solid(DVec3::ONE)
         }
     }
 
-    pub fn image_texture(path: impl AsRef<Path>, reflectivity: f64) -> image::ImageResult<Self> {
+    pub fn image_texture(path: impl AsRef<Path>) -> image::ImageResult<Self> {
         Ok(Material {
             texture: Some(Texture::Imagetexture(ImageData::load(path.as_ref())?)),
-            ..Self::solid(DVec3::ONE, reflectivity)
+            ..Self::solid(DVec3::ONE)
         })
+    }
+
+    pub fn with_metallic(mut self, metallic: f64) -> Self {
+        self.metallic = metallic;
+        self
+    }
+
+    pub fn with_specular(mut self, specular: f64) -> Self {
+        self.specular = specular;
+        self
     }
 
     pub fn albedo(&self, uv: DVec2) -> DVec3 {

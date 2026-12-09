@@ -1,5 +1,5 @@
 use geometry::Mesh;
-use glam::{DQuat, DVec3, DVec2, EulerRot};
+use glam::{DQuat, DVec2, DVec3, EulerRot, Vec3};
 use minifb::{Key, Scale, Window, WindowOptions};
 use std::time::Instant;
 use std::f64::consts::PI;
@@ -94,29 +94,29 @@ fn main() -> Result<(), Box<dyn Error>> {
     let objects = vec![
         Object::new(
             Geometry::Sphere,
-            Material::solid(hex(0x47E1EB), 1.0),
+            Material::solid(hex(0x47E1EB)).with_specular(1.0),
             DVec3::new(0.0, 2.0, 0.0),
             DQuat::IDENTITY,
             DVec3::splat(1.0),
         ),
         Object::new(
             Geometry::Plane,
-            Material::checker(hex(0xE7E7E7), hex(0x959595), 20, 0.0),
+            Material::checker(hex(0xE7E7E7), hex(0x959595), 20),
             DVec3::ZERO,
             DQuat::IDENTITY,
             DVec3::splat(10.0),
         ),
         Object::new(
             Geometry::Plane,
-            Material::checker(hex(0xE7E7E7), hex(0x959595), 20, 0.0),
-            //Material::image_texture("assets/textures/capri.png", 0.0)?,
+            Material::checker(hex(0xE7E7E7), hex(0x959595), 20),
+            //Material::image_texture("assets/textures/capri.png")?,
             DVec3::new(0.0, 10.0, -10.0),
             DQuat::from_euler(EulerRot::YXZ, 0.0, PI/2.0, 0.0),
             DVec3::splat(10.0),
         ),
         Object::new(
             Geometry::Mesh(Mesh::new("assets/objects/monkey.obj")?),
-            Material::solid(hex(0xE7E7E7), 0.0),
+            Material::solid(hex(0xFFE29B)).with_metallic(1.0),
             DVec3::new(0.0, 3.0, 6.0),
             DQuat::from_euler(EulerRot::YXZ, PI/2.0, 0.0, 0.0),
             DVec3::ONE,
