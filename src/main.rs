@@ -19,59 +19,94 @@ mod fps;
 use crate::render::render;
 use crate::object::Object;
 use crate::geometry::Geometry;
-use crate::material::Material;
+use crate::material::{Material, srgb_to_linear};
 use crate::player::Player;
 use crate::scene::Scene;
 use crate::text::{draw_text, text_width};
 use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
 
-const WIDTH: usize = 320;
-const HEIGHT: usize = 180;
+const RENDER_WIDTH: usize = 320;
+const RENDER_HEIGHT: usize = 180;
+const OVERLAY_WIDTH: usize = 640;
+const OVERLAY_HEIGHT: usize = 360;
+const DISPLAY_WIDTH: usize = 1280;
+const DISPLAY_HEIGHT: usize = 720;
+
+const RENDER_TO_OVERLAY: usize = OVERLAY_WIDTH / RENDER_WIDTH;
+const OVERLAY_TO_DISPLAY: usize = DISPLAY_WIDTH / OVERLAY_WIDTH;
+
+const _: () = assert!(
+    OVERLAY_WIDTH.is_multiple_of(RENDER_WIDTH) && OVERLAY_HEIGHT.is_multiple_of(RENDER_HEIGHT)
+        && OVERLAY_WIDTH / RENDER_WIDTH == OVERLAY_HEIGHT / RENDER_HEIGHT
+        && DISPLAY_WIDTH.is_multiple_of(OVERLAY_WIDTH) && DISPLAY_HEIGHT.is_multiple_of(OVERLAY_HEIGHT)
+        && DISPLAY_WIDTH / OVERLAY_WIDTH == DISPLAY_HEIGHT / OVERLAY_HEIGHT
+);
+
 const FOV_DEG: f64 = 60.0;
 
-pub const fn hex(rgb: u32) -> DVec3 {
-    let r = ((rgb >> 16) & 0xFF) as f64 / 255.0;
-    let g = ((rgb >> 8) & 0xFF) as f64 / 255.0;
-    let b = (rgb & 0xFF) as f64 / 255.0;
-    DVec3::new(r, g, b)
+pub fn hex(rgb: u32) -> DVec3 {
+    let c = |shift: u32| srgb_to_linear(((rgb >> shift) & 0xFF) as f64 / 255.0);
+    DVec3::new(c(16), c(8), c(0))
+}
+
+fn upscale(src: &[u32], src_w: usize, src_h: usize, dst: &mut [u32], scale: usize) {
+    let dst_w = src_w * scale;
+    debug_assert_eq!(src.len(), src_w * src_h);
+    debug_assert_eq!(dst.len(), dst_w * src_h * scale);
+
+    for y in 0..src_h {
+        let src_row = &src[y * src_w..(y + 1) * src_w];
+        let first = y * scale * dst_w;
+
+        // Build the first output row of this block
+        for (x, &c) in src_row.iter().enumerate() {
+            dst[first + x * scale..first + (x + 1) * scale].fill(c);
+        }
+        // Copy it into the remaining rows of the block
+        for dy in 1..scale {
+            dst.copy_within(first..first + dst_w, first + dy * dst_w);
+        }
+    }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut buffer = vec![0u32; WIDTH * HEIGHT];
+    let mut render_buffer = vec![0u32; RENDER_WIDTH * RENDER_HEIGHT];
+    let mut overlay_buffer = vec![0u32; OVERLAY_WIDTH * OVERLAY_HEIGHT];
+    let mut display_buffer = vec![0u32; DISPLAY_WIDTH * DISPLAY_HEIGHT];
 
     let options = WindowOptions {
-        scale: Scale::X4,
+        scale: Scale::X1,
         ..WindowOptions::default()
     };
-    let mut window = Window::new("Ray tracer", WIDTH, HEIGHT, options)
+    let mut window = Window::new("Ray tracer", DISPLAY_WIDTH, DISPLAY_HEIGHT, options)
         .expect("could not open window");
     window.set_target_fps(60);
 
 
     let half_h = (FOV_DEG.to_radians() / 2.0).tan();
-    let half_w = half_h * WIDTH as f64 / HEIGHT as f64;
+    let half_w = half_h * RENDER_WIDTH as f64 / RENDER_HEIGHT as f64;
 
     let mut player = Player::new(DVec3::new(0.0, 0.0, 5.0), 0.0, 0.0);
 
     let objects = vec![
         Object::new(
             Geometry::Sphere,
-            Material::solid(hex(0x10C0D4), 1.0),
+            Material::solid(hex(0x47E1EB), 1.0),
             DVec3::new(0.0, 2.0, 0.0),
             DQuat::IDENTITY,
             DVec3::splat(1.0),
         ),
         Object::new(
             Geometry::Plane,
-            Material::checker(hex(0xCCCCCC), hex(0x4D4D4D), 20, 0.0),
+            Material::checker(hex(0xE7E7E7), hex(0x959595), 20, 0.0),
             DVec3::ZERO,
             DQuat::IDENTITY,
             DVec3::splat(10.0),
         ),
         Object::new(
             Geometry::Plane,
-            Material::checker(hex(0xCCCCCC), hex(0x4D4D4D), 20, 0.0),
+            Material::checker(hex(0xE7E7E7), hex(0x959595), 20, 0.0),
             //Material::image_texture("assets/capri.png", 0.0)?,
             DVec3::new(0.0, 10.0, -10.0),
             DQuat::from_euler(EulerRot::YXZ, 0.0, PI/2.0, 0.0),
@@ -99,7 +134,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut fps_counter = FpsCounter::new();
 
     while window.is_open() && !window.is_key_down(Key::Escape) {
-        let dt = last.elapsed().as_secs_f64();
+        let dt = last.elapsed().as_secs_f64().min(0.1);
         last = Instant::now();
         fps_counter.update(dt);
 
@@ -128,19 +163,23 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         let camera = player.camera(half_w, half_h);
 
-        render(&mut buffer, WIDTH, HEIGHT, &camera, &scene);
+        render(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera, &scene);
+
+        upscale(&render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &mut overlay_buffer, RENDER_TO_OVERLAY);
 
         let info = format!(
             "pos {:+.1} {:+.1} {:+.1}\nvel {:+.1} {:+.1} {:+.1}\nground {}",
             player.position.x, player.position.y, player.position.z,
             player.velocity.x, player.velocity.y, player.velocity.z,
             player.on_ground());
-        draw_text(&mut buffer, WIDTH, 10, 10, &info, 0xFFFFFF, 1);
+        draw_text(&mut overlay_buffer, OVERLAY_WIDTH, 10, 10, &info, 0xFFFFFF, 1);
 
         let fps_string = format!("fps: {:.1}", fps_counter.fps);
-        draw_text(&mut buffer, WIDTH, WIDTH - text_width(&fps_string, 1) - 10, 10, &fps_string, 0xFFFFFF, 1);
+        draw_text(&mut overlay_buffer, OVERLAY_WIDTH, OVERLAY_WIDTH - text_width(&fps_string, 1) - 10, 10, &fps_string, 0xFFFFFF, 1);
 
-        window.update_with_buffer(&buffer, WIDTH, HEIGHT)
+        upscale(&overlay_buffer, OVERLAY_WIDTH, OVERLAY_HEIGHT, &mut display_buffer, OVERLAY_TO_DISPLAY);
+
+        window.update_with_buffer(&display_buffer, DISPLAY_WIDTH, DISPLAY_HEIGHT)
             .expect("could not update window");
     }
 

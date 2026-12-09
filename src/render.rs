@@ -4,6 +4,7 @@ use rayon::prelude::*;
 use crate::ray::Ray;
 use crate::scene::{Scene, EPS};
 use crate::light::{AMBIENT, DirectionalLight};
+use crate::material::linear_to_srgb;
 
 const MAX_DEPTH: u32 = 16;
 
@@ -12,14 +13,6 @@ pub struct Camera {
     pub cam_to_world: DMat4,
     pub half_w: f64,
     pub half_h: f64,
-}
-
-fn linear_to_srgb(c: f64) -> f64 {
-    if c <= 0.0031308 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
-    }
 }
 
 fn to_u32(c: DVec3) -> u32 {
