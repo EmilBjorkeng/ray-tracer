@@ -1,5 +1,5 @@
 use geometry::Mesh;
-use glam::{DQuat, DVec2, DVec3, EulerRot, Vec3};
+use glam::{DQuat, DVec2, DVec3, EulerRot};
 use minifb::{Key, Scale, Window, WindowOptions};
 use std::time::Instant;
 use std::f64::consts::PI;
@@ -109,7 +109,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         Object::new(
             Geometry::Plane,
             Material::checker(hex(0xE7E7E7), hex(0x959595), 20),
-            //Material::image_texture("assets/textures/capri.png")?,
+            // Material::image_texture("assets/textures/capri.png")?,
             DVec3::new(0.0, 10.0, -10.0),
             DQuat::from_euler(EulerRot::YXZ, 0.0, PI/2.0, 0.0),
             DVec3::splat(10.0),

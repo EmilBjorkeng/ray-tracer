@@ -25,13 +25,13 @@ fn reflect(d: DVec3, n: DVec3) -> DVec3 {
     d - 2.0 * d.dot(n) * n
 }
 
-fn schlick(cos_theta: f64, f0: DVec3) -> DVec3 {
-    f0 + (DVec3::ONE - f0) * (1.0 - cos_theta).powi(5)
+fn schlick(cos_theta: f64, f0: DVec3, f90: f64) -> DVec3 {
+    f0 + (DVec3::splat(f90) - f0) * (1.0 - cos_theta).powi(5)
 }
 
 fn trace_ray(scene: &Scene, ray: &Ray, depth: u32) -> DVec3 {
     if depth == 0 {
-        return DVec3::ZERO;
+        return sky(ray.direction, scene.directional_light.as_ref());
     }
 
     let Some((hit, obj)) = scene.closest_hit(ray, EPS, f64::INFINITY) else {
@@ -42,45 +42,53 @@ fn trace_ray(scene: &Scene, ray: &Ray, depth: u32) -> DVec3 {
     let p = ray.origin + ray.direction * hit.t;
     let n = if hit.normal.dot(ray.direction) > 0.0 { -hit.normal } else { hit.normal };
 
+    let albedo = mat.albedo(hit.uv);
+
     let mut direct = DVec3::ZERO;
+    if mat.metallic < 1.0 {
+        // Directional light (sun)
+        if let Some(sun) = &scene.directional_light {
+            direct += scene.light_contribution(
+                p, n, sun.direction,
+                f64::INFINITY,
+                sun.intensity * sun.colour,
+            );
+        }
 
-    // Directional light (sun)
-    if let Some(sun) = &scene.directional_light {
-        direct += scene.light_contribution(
-            p, n, sun.direction,
-            f64::INFINITY,
-            sun.intensity * sun.colour,
-        );
+        // Point lights
+        for light in &scene.lights {
+            let to_light = light.position - p;
+            let dist = to_light.length();
+            let falloff = 1.0 / (dist * dist);
+
+            direct += scene.light_contribution(
+                p, n, to_light / dist,
+                dist - EPS,
+                light.intensity * falloff * light.colour,
+            );
+        }
     }
 
-    // Point lights
-    for light in &scene.lights {
-        let to_light = light.position - p;
-        let dist = to_light.length();
-        let falloff = 1.0 / (dist * dist);
-
-        direct += scene.light_contribution(
-            p, n, to_light / dist,
-            dist - EPS,
-            light.intensity * falloff * light.colour,
-        );
-    }
-
-    let albedo = obj.material.albedo(hit.uv);
     let lit = AMBIENT + (1.0 - AMBIENT) * direct;
-
     let diffuse = albedo * (1.0 - mat.metallic) * lit;
+
+    if mat.metallic == 0.0 && mat.specular == 0.0 {
+        return diffuse;
+    }
+
     let f0 = DVec3::splat(mat.specular).lerp(albedo, mat.metallic);
 
     let d = ray.direction.normalize();
     let cos_theta = (-d).dot(n).clamp(0.0, 1.0);
-    let f = schlick(cos_theta, f0);
+    let f90 = (50.0 * f0.dot(DVec3::splat(1.0 / 3.0))).clamp(0.0, 1.0);
+    let f = schlick(cos_theta, f0, f90);
 
     let r = reflect(d, n);
     let reflected = trace_ray(scene, &Ray { origin: p, direction: r }, depth - 1);
 
     (DVec3::ONE - f) * diffuse + f * reflected
 }
+
 
 fn sky(dir: DVec3, sun: Option<&DirectionalLight>) -> DVec3 {
     let dir = dir.normalize();

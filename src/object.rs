@@ -18,16 +18,13 @@ pub struct Object {
     bounds: Aabb,
 }
 
+#[allow(dead_code)]
 impl Object {
     pub fn new(geometry: Geometry, material: Material, position: DVec3, rotation: DQuat, scale: DVec3) -> Self {
         assert!(scale.cmpne(DVec3::ZERO).all(), "object scale must be non-zero on every axis");
 
         let mut obj = Object {
-            position,
-            rotation,
-            scale,
-            geometry,
-            material,
+            position, rotation, scale, geometry, material,
             to_world: DAffine3::IDENTITY,
             to_local: DAffine3::IDENTITY,
             bounds: Aabb { min: DVec3::ZERO, max: DVec3::ZERO },
