@@ -3,8 +3,8 @@ use rayon::prelude::*;
 
 use crate::ray::Ray;
 use crate::scene::{Scene, EPS};
-use crate::light::{AMBIENT, DirectionalLight};
 use crate::material::linear_to_srgb;
+use crate::sky::{sky, ambient};
 
 const MAX_DEPTH: u32 = 16;
 
@@ -47,11 +47,11 @@ fn trace_ray(scene: &Scene, ray: &Ray, depth: u32) -> DVec3 {
     let mut direct = DVec3::ZERO;
     if mat.metallic < 1.0 {
         // Directional light (sun)
-        if let Some(sun) = &scene.directional_light {
+        if let Some(directional_light) = &scene.directional_light {
             direct += scene.light_contribution(
-                p, n, sun.direction,
+                p, n, directional_light.direction,
                 f64::INFINITY,
-                sun.intensity * sun.colour,
+                directional_light.intensity * directional_light.colour,
             );
         }
 
@@ -69,7 +69,8 @@ fn trace_ray(scene: &Scene, ray: &Ray, depth: u32) -> DVec3 {
         }
     }
 
-    let lit = AMBIENT + (1.0 - AMBIENT) * direct;
+    let ambient = ambient(scene.directional_light.as_ref());
+    let lit = ambient + (1.0 - ambient) * direct;
     let diffuse = albedo * (1.0 - mat.metallic) * lit;
 
     if mat.metallic == 0.0 && mat.specular == 0.0 {
@@ -87,25 +88,6 @@ fn trace_ray(scene: &Scene, ray: &Ray, depth: u32) -> DVec3 {
     let reflected = trace_ray(scene, &Ray { origin: p, direction: r }, depth - 1);
 
     (DVec3::ONE - f) * diffuse + f * reflected
-}
-
-
-fn sky(dir: DVec3, sun: Option<&DirectionalLight>) -> DVec3 {
-    let dir = dir.normalize();
-
-    // Sky gradient
-    let k = 0.5 * (dir.y + 1.0);
-    let colour = DVec3::ONE.lerp(DVec3::new(0.5, 0.7, 1.0), k);
-
-    let Some(sun) = sun else {
-        return colour;
-    };
-
-    let cos_angle = dir.dot(sun.direction);
-
-    // Sun
-    let glow = cos_angle.max(0.0).powf(256.0);
-    colour + sun.colour * sun.intensity * glow * 0.5
 }
 
 pub fn render(buffer: &mut [u32], width: usize, height: usize, camera: &Camera, scene: &Scene) {

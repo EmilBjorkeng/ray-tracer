@@ -1,6 +1,5 @@
-use geometry::Mesh;
 use glam::{DQuat, DVec2, DVec3, EulerRot};
-use minifb::{Key, Scale, Window, WindowOptions};
+use minifb::{Key, Scale, Window, WindowOptions, KeyRepeat};
 use std::time::Instant;
 use std::f64::consts::PI;
 use std::error::Error;
@@ -17,6 +16,7 @@ mod text;
 mod light;
 mod fps;
 mod bvh;
+mod sky;
 
 use crate::render::render;
 use crate::object::Object;
@@ -27,6 +27,7 @@ use crate::scene::Scene;
 use crate::text::{draw_text, text_width};
 use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
+use geometry::Mesh;
 
 const RENDER_WIDTH: usize = 320;
 const RENDER_HEIGHT: usize = 180;
@@ -104,40 +105,25 @@ fn main() -> Result<(), Box<dyn Error>> {
             Material::checker(hex(0xE7E7E7), hex(0x959595), 20),
             DVec3::ZERO,
             DQuat::IDENTITY,
-            DVec3::splat(10.0),
-        ),
-        Object::new(
-            Geometry::Plane,
-            Material::checker(hex(0xE7E7E7), hex(0x959595), 20),
-            // Material::image_texture("assets/textures/capri.png")?,
-            DVec3::new(0.0, 10.0, -10.0),
-            DQuat::from_euler(EulerRot::YXZ, 0.0, PI/2.0, 0.0),
-            DVec3::splat(10.0),
-        ),
-        Object::new(
-            Geometry::Mesh(Mesh::new("assets/objects/monkey.obj")?),
-            Material::solid(hex(0xFFE29B)).with_metallic(1.0),
-            DVec3::new(0.0, 3.0, 6.0),
-            DQuat::from_euler(EulerRot::YXZ, PI/2.0, 0.0, 0.0),
-            DVec3::ONE,
+            DVec3::splat(20.0),
         ),
     ];
 
-    let sun = DirectionalLight {
+    let directional_light = DirectionalLight {
         direction: DVec3::new(2.0, 4.0, 2.0).normalize(),
-        intensity: 1.0,
+        intensity: 0.0,
         colour: DVec3::ONE,
     };
 
     let lights = vec![
-        Light {
+        /*Light {
             position: DVec3::new(-2.0, 2.0, -2.0),
             intensity: 10.0,
             colour: DVec3::new(0.0, 0.0, 1.0),
-        },
+        },*/
     ];
 
-    let scene = Scene { objects, lights, directional_light: Some(sun) };
+    let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
 
     let mut last = Instant::now();
     let mut fps_counter = FpsCounter::new();
@@ -170,17 +156,46 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         player.update(&scene, dt);
 
+        const INTENSITY_STEP: f64 = 0.05;
+        const MAX_INTENSITY: f64 = 3.0;
+
+        if let Some(light) = scene.directional_light.as_mut() {
+            // Hold Shift for bigger steps
+            let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
+            let step = if shift { INTENSITY_STEP * 5.0 } else { INTENSITY_STEP };
+
+            let mut changed = false;
+            if window.is_key_pressed(Key::PageUp, KeyRepeat::Yes) {
+                light.intensity = (light.intensity + step).min(MAX_INTENSITY);
+                changed = true;
+            }
+            if window.is_key_pressed(Key::PageDown, KeyRepeat::Yes) {
+                light.intensity = (light.intensity - step).max(0.0);
+                changed = true;
+            }
+
+            if changed {
+                window.set_title(&format!("Light intensity: {:.2}", light.intensity));
+            }
+        }
+
         let camera = player.camera(half_w, half_h);
 
         render(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera, &scene);
 
         upscale(&render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &mut overlay_buffer, RENDER_TO_OVERLAY);
 
+        let light_info = match &scene.directional_light {
+            Some(light) => format!("{:.2}", light.intensity),
+            None => "none".to_string(),
+        };
+
         let info = format!(
-            "pos {:+.1} {:+.1} {:+.1}\nvel {:+.1} {:+.1} {:+.1}\nground {}",
+            "pos {:+.1} {:+.1} {:+.1}\nvel {:+.1} {:+.1} {:+.1}\nground {}\nlight {}",
             player.position.x, player.position.y, player.position.z,
             player.velocity.x, player.velocity.y, player.velocity.z,
-            player.on_ground());
+            player.on_ground(),
+            light_info);
         draw_text(&mut overlay_buffer, OVERLAY_WIDTH, 10, 10, &info, 0xFFFFFF, 1);
 
         let fps_string = format!("fps: {:.1}", fps_counter.fps);
