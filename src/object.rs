@@ -67,6 +67,14 @@ impl Object {
         self.update_transform();
     }
 
+    pub fn set_transform(&mut self, position: DVec3, rotation: DQuat, scale: DVec3) {
+        assert!(scale.cmpne(DVec3::ZERO).all(), "object scale must be non-zero on every axis");
+        self.position = position;
+        self.rotation = rotation;
+        self.scale = scale;
+        self.update_transform();
+    }
+
     pub fn intersect(&self, ray: &Ray, t_min: f64, t_max: f64) -> Option<SurfaceHit> {
         // Convert ray into local space
         let local_ray = Ray {

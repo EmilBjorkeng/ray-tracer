@@ -1,8 +1,10 @@
-use glam::{DQuat, DVec2, DVec3, EulerRot};
+use glam::{DQuat, DVec2, DVec3, IVec2};
 use minifb::{Key, Scale, Window, WindowOptions, KeyRepeat};
 use std::time::Instant;
-use std::f64::consts::PI;
+use std::f64::consts::FRAC_PI_2;
 use std::error::Error;
+use std::path::Path;
+use image::imageops::FilterType;
 
 mod render;
 mod geometry;
@@ -12,7 +14,7 @@ mod ray;
 mod player;
 mod physics;
 mod scene;
-mod text;
+mod overlay;
 mod light;
 mod fps;
 mod bvh;
@@ -24,10 +26,9 @@ use crate::geometry::Geometry;
 use crate::material::{Material, srgb_to_linear};
 use crate::player::Player;
 use crate::scene::Scene;
-use crate::text::{draw_text, text_width};
+use crate::overlay::{Overlay, Anchor, TextStyle, OverlayTexture};
 use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
-use geometry::Mesh;
 
 const RENDER_WIDTH: usize = 320;
 const RENDER_HEIGHT: usize = 180;
@@ -86,6 +87,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .expect("could not open window");
     window.set_target_fps(60);
 
+    let mut overlay = Overlay::new(OVERLAY_WIDTH, OVERLAY_HEIGHT);
 
     let half_h = (FOV_DEG.to_radians() / 2.0).tan();
     let half_w = half_h * RENDER_WIDTH as f64 / RENDER_HEIGHT as f64;
@@ -93,20 +95,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut player = Player::new(DVec3::new(0.0, 0.0, 5.0), 0.0, 0.0);
 
     let objects = vec![
-        Object::new(
-            Geometry::Sphere,
-            Material::solid(hex(0x47E1EB)).with_specular(1.0),
-            DVec3::new(0.0, 2.0, 0.0),
-            DQuat::IDENTITY,
-            DVec3::splat(1.0),
-        ),
-        Object::new(
-            Geometry::Plane,
-            Material::checker(hex(0xE7E7E7), hex(0x959595), 20),
-            DVec3::ZERO,
-            DQuat::IDENTITY,
-            DVec3::splat(20.0),
-        ),
+        Object::new(Geometry::Plane, Material::checker(hex(0xE7E7E7), hex(0x959595), 30), DVec3::ZERO, DQuat::IDENTITY, DVec3::splat(20.0)),
+        Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(0.0, 5.0, -20.0), DQuat::from_rotation_x(FRAC_PI_2), DVec3::new(20.0, 1.0, 5.0)),
+        Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(0.0, 5.0, 20.0), DQuat::from_rotation_x(-FRAC_PI_2), DVec3::new(20.0, 1.0, 5.0)),
+        Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(-20.0, 5.0, 0.0), DQuat::from_rotation_z(-FRAC_PI_2), DVec3::new(5.0, 1.0, 20.0)),
+        Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(20.0, 5.0, 0.0), DQuat::from_rotation_z(FRAC_PI_2), DVec3::new(5.0, 1.0, 20.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(-10.0, 4.0, -10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(10.0, 4.0, -10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(-10.0, 4.0, 10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(10.0, 4.0, 10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
     ];
 
     let directional_light = DirectionalLight {
@@ -116,14 +113,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let lights = vec![
-        /*Light {
-            position: DVec3::new(-2.0, 2.0, -2.0),
-            intensity: 10.0,
-            colour: DVec3::new(0.0, 0.0, 1.0),
-        },*/
+        Light {
+            position: DVec3::new(-2.0, 3.0, -2.0),
+            intensity: 1.0,
+            colour: DVec3::ONE,
+        },
     ];
 
     let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
+
+    let flashlight = OverlayTexture::load_scaled(
+        Path::new("assets/textures/flashlight.png"), 0.5, FilterType::Nearest
+    ).expect("assets/textures/flashlight.png");
 
     let mut last = Instant::now();
     let mut fps_counter = FpsCounter::new();
@@ -185,21 +186,17 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         upscale(&render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &mut overlay_buffer, RENDER_TO_OVERLAY);
 
-        let light_info = match &scene.directional_light {
-            Some(light) => format!("{:.2}", light.intensity),
-            None => "none".to_string(),
-        };
-
         let info = format!(
-            "pos {:+.1} {:+.1} {:+.1}\nvel {:+.1} {:+.1} {:+.1}\nground {}\nlight {}",
+            "pos {:+.1} {:+.1} {:+.1}\nvel {:+.1} {:+.1} {:+.1}\nground {}",
             player.position.x, player.position.y, player.position.z,
             player.velocity.x, player.velocity.y, player.velocity.z,
-            player.on_ground(),
-            light_info);
-        draw_text(&mut overlay_buffer, OVERLAY_WIDTH, 10, 10, &info, 0xFFFFFF, 1);
+            player.on_ground()
+        );
 
-        let fps_string = format!("fps: {:.1}", fps_counter.fps);
-        draw_text(&mut overlay_buffer, OVERLAY_WIDTH, OVERLAY_WIDTH - text_width(&fps_string, 1) - 10, 10, &fps_string, 0xFFFFFF, 1);
+        overlay.text(Anchor::TopLeft, IVec2 {x: 10, y: 10}, info, TextStyle::default());
+        overlay.text(Anchor::TopRight, IVec2 {x: 10, y: 10}, format!("fps: {:.1}", fps_counter.fps), TextStyle::default());
+        overlay.texture(Anchor::BottomRight, IVec2::new(0, 0), &flashlight);
+        overlay.render(&mut overlay_buffer);
 
         upscale(&overlay_buffer, OVERLAY_WIDTH, OVERLAY_HEIGHT, &mut display_buffer, OVERLAY_TO_DISPLAY);
 

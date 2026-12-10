@@ -6,7 +6,7 @@ const DUSK_START: f64 = 0.1;
 const DUSK_END: f64 = 0.4;
 
 const DAY_AMBIENT: f64 = 0.1;
-const NIGHT_AMBIENT: f64 = 0.002;
+const NIGHT_AMBIENT: f64 = 0.0;
 
 fn day_amount(light: Option<&DirectionalLight>) -> f64 {
     match light {
