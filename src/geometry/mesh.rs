@@ -15,6 +15,7 @@ pub struct Mesh {
     bvh: Bvh,
 }
 
+#[allow(dead_code)]
 impl Mesh {
     pub fn new(path: impl AsRef<Path>) -> Result<Self, Box<dyn Error>> {
         let path = path.as_ref();

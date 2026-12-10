@@ -81,6 +81,7 @@ impl OverlayTexture {
     }
 }
 
+#[allow(dead_code)]
 enum Content {
     Text { text: String, style: TextStyle },
     Texture(OverlayTexture),
@@ -97,6 +98,7 @@ pub struct Overlay {
     elements: Vec<Element>,
 }
 
+#[allow(dead_code)]
 impl Overlay {
     pub fn new(width: usize, height: usize) -> Self {
         Self {
