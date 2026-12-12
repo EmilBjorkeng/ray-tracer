@@ -26,8 +26,15 @@ impl Scene {
         best
     }
 
+    pub fn any_hit_filtered(&self, ray: &Ray, t_min: f64, t_max: f64, skip: impl Fn(&Object) -> bool) -> bool {
+        self.objects
+            .iter()
+            .filter(|obj| !skip(obj))
+            .any(|obj| obj.intersect(ray, t_min, t_max).is_some())
+    }
+
     pub fn any_hit(&self, ray: &Ray, t_min: f64, t_max: f64) -> bool {
-        self.objects.iter().any(|obj| obj.intersect(ray, t_min, t_max).is_some())
+        self.any_hit_filtered(ray, t_min, t_max, |_| false)
     }
 
     pub fn light_contribution(&self, p: DVec3, n: DVec3, l: DVec3, max_t: f64, radiance: DVec3) -> DVec3 {

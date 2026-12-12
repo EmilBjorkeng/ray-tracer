@@ -89,6 +89,11 @@ pub fn linear_to_srgb(c: f64) -> f64 {
     }
 }
 
+pub fn hex(rgb: u32) -> DVec3 {
+    let c = |shift: u32| srgb_to_linear(((rgb >> shift) & 0xFF) as f64 / 255.0);
+    DVec3::new(c(16), c(8), c(0))
+}
+
 #[derive(Clone)]
 pub struct ImageData {
     width: u32,

@@ -2,9 +2,8 @@ use glam::{DVec3, DVec2, DMat3, DMat4};
 use std::f64::consts::TAU;
 
 use crate::render::Camera;
-use crate::physics::{self, GRAVITY, FRICTION, AIR_FRICTION};
+use crate::physics::{self, Capsule, GRAVITY, FRICTION, AIR_FRICTION, MAX_SLOPE_COS};
 use crate::scene::Scene;
-use crate::geometry::Aabb;
 
 pub struct Player {
     pub position: DVec3,
@@ -27,8 +26,7 @@ impl Default for Player {
 }
 
 impl Player {
-    const RADIUS: f64 = 0.35;
-    const HEIGHT: f64 = 1.8;
+    const CAPSULE: Capsule = Capsule { radius: 0.35, height: 1.8 };
     const EYE_HEIGHT: f64 = 1.7;
 
     const SPEED: f64 = 4.0;
@@ -36,7 +34,6 @@ impl Player {
 
     const TERMINAL_SPEED: f64 = 50.0;
     const DRAG: f64 = GRAVITY / (Self::TERMINAL_SPEED * Self::TERMINAL_SPEED);
-    const MAX_SLOPE_COS: f64 = 0.7;
 
     pub fn new(position: DVec3, yaw: f64, pitch: f64) -> Self {
         Player {
@@ -85,54 +82,33 @@ impl Player {
         self.velocity.z *= damping;
 
         let step = self.velocity * dt;
-        let substeps = (step.length() / (Self::RADIUS * 0.5)).ceil().max(1.0) as usize;
+        let substeps = (step.length() / (Self::CAPSULE.radius * 0.5)).ceil().max(1.0) as usize;
         let sub = step / substeps as f64;
 
         self.on_ground = false;
         for _ in 0..substeps {
             self.position += sub;
-            self.resolve_collisions(scene);
+
+            let grounded = physics::resolve_collisions(
+                scene,
+                &Self::CAPSULE,
+                &mut self.position,
+                &mut self.velocity,
+                MAX_SLOPE_COS,
+            );
+            if grounded {
+                self.on_ground = true;
+            }
         }
     }
 
-    fn capsule_bounds(&self) -> Aabb {
-        let r = DVec3::new(Self::RADIUS, 0.0, Self::RADIUS);
-        Aabb {
-            min: self.position - r,
-            max: self.position + r + DVec3::Y * Self::HEIGHT,
-        }
-    }
-
-    fn resolve_collisions(&mut self, scene: &Scene) {
-        for _ in 0..4 {
-            let mut pushed = false;
-            for obj in &scene.objects {
-                if !self.capsule_bounds().overlaps(&obj.bounds()) {
-                    continue;
-                }
-                let a = self.position + DVec3::Y * Self::RADIUS;
-                let b = self.position + DVec3::Y * (Self::HEIGHT - Self::RADIUS);
-                let (s, c) = physics::capsule_contact(a, b, obj);
-
-                let offset = s - c;
-                let dist = offset.length();
-                if dist < Self::RADIUS && dist > 1e-9 {
-                    let normal = offset / dist;
-                    self.position += normal * (Self::RADIUS - dist);
-                    let into = self.velocity.dot(normal);
-                    if into < 0.0 {
-                        self.velocity -= normal * into;
-                    }
-                    if normal.y > Self::MAX_SLOPE_COS {
-                        self.on_ground = true;
-                    }
-                    pushed = true;
-                }
-            }
-            if !pushed {
-                break;
-            }
-        }
+    #[allow(dead_code)]
+    pub fn forward(&self) -> DVec3 {
+        DVec3::new(
+            self.pitch.cos() * self.yaw.sin(),
+            self.pitch.sin(),
+            -self.pitch.cos() * self.yaw.cos(),
+        )
     }
 
     pub fn camera(&self, half_w: f64, half_h: f64) -> Camera {

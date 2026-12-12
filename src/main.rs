@@ -3,8 +3,8 @@ use minifb::{Key, Scale, Window, WindowOptions, KeyRepeat};
 use std::time::Instant;
 use std::f64::consts::FRAC_PI_2;
 use std::error::Error;
-use std::path::Path;
-use image::imageops::FilterType;
+// use std::path::Path;
+// use image::imageops::FilterType;
 
 mod render;
 mod geometry;
@@ -23,9 +23,10 @@ mod sky;
 use crate::render::render;
 use crate::object::Object;
 use crate::geometry::Geometry;
-use crate::material::{Material, srgb_to_linear};
+use crate::material::{Material, hex};
 use crate::player::Player;
 use crate::scene::Scene;
+#[allow(unused_imports)]
 use crate::overlay::{Overlay, Anchor, TextStyle, OverlayTexture};
 use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
@@ -48,11 +49,6 @@ const _: () = assert!(
 );
 
 const FOV_DEG: f64 = 60.0;
-
-pub fn hex(rgb: u32) -> DVec3 {
-    let c = |shift: u32| srgb_to_linear(((rgb >> shift) & 0xFF) as f64 / 255.0);
-    DVec3::new(c(16), c(8), c(0))
-}
 
 fn upscale(src: &[u32], src_w: usize, src_h: usize, dst: &mut [u32], scale: usize) {
     let dst_w = src_w * scale;
@@ -104,11 +100,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(10.0, 4.0, -10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
         Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(-10.0, 4.0, 10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
         Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(10.0, 4.0, 10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
+
+        Object::new(
+            Geometry::Cube,
+            Material::solid(hex(0xD0D0D0)),
+            DVec3::new(0.0, 2.0, 0.0),
+            DQuat::from_rotation_x(50f64.to_radians()),
+            DVec3::new(4.0, 0.2, 4.0)),
     ];
 
     let directional_light = DirectionalLight {
         direction: DVec3::new(2.0, 4.0, 2.0).normalize(),
-        intensity: 0.0,
+        intensity: 1.0,
         colour: DVec3::ONE,
     };
 
@@ -122,9 +125,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
 
-    let flashlight = OverlayTexture::load_scaled(
+    /*let flashlight = OverlayTexture::load_scaled(
         Path::new("assets/textures/flashlight.png"), 0.5, FilterType::Nearest
-    ).expect("assets/textures/flashlight.png");
+    ).expect("assets/textures/flashlight.png");*/
 
     let mut last = Instant::now();
     let mut fps_counter = FpsCounter::new();
@@ -195,7 +198,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         overlay.text(Anchor::TopLeft, IVec2 {x: 10, y: 10}, info, TextStyle::default());
         overlay.text(Anchor::TopRight, IVec2 {x: 10, y: 10}, format!("fps: {:.1}", fps_counter.fps), TextStyle::default());
-        overlay.texture(Anchor::BottomRight, IVec2::new(0, 0), &flashlight);
+        // overlay.texture(Anchor::BottomRight, IVec2::new(0, 0), &flashlight);
         overlay.render(&mut overlay_buffer);
 
         upscale(&overlay_buffer, OVERLAY_WIDTH, OVERLAY_HEIGHT, &mut display_buffer, OVERLAY_TO_DISPLAY);
