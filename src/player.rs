@@ -102,7 +102,6 @@ impl Player {
         }
     }
 
-    #[allow(dead_code)]
     pub fn forward(&self) -> DVec3 {
         DVec3::new(
             self.pitch.cos() * self.yaw.sin(),
@@ -112,11 +111,7 @@ impl Player {
     }
 
     pub fn camera(&self, half_w: f64, half_h: f64) -> Camera {
-        let forward = DVec3::new(
-            self.pitch.cos() * self.yaw.sin(),
-            self.pitch.sin(),
-            -self.pitch.cos() * self.yaw.cos(),
-        );
+        let forward = self.forward();
         let right = forward.cross(DVec3::Y).normalize();
         let up = right.cross(forward);
 

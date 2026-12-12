@@ -1,5 +1,5 @@
 use glam::{DQuat, DVec2, DVec3, IVec2};
-use minifb::{Key, Scale, Window, WindowOptions, KeyRepeat};
+use minifb::{Key, Scale, Window, WindowOptions};
 use std::time::Instant;
 use std::f64::consts::FRAC_PI_2;
 use std::error::Error;
@@ -19,6 +19,7 @@ mod light;
 mod fps;
 mod bvh;
 mod sky;
+mod creature;
 
 use crate::render::render;
 use crate::object::Object;
@@ -30,6 +31,7 @@ use crate::scene::Scene;
 use crate::overlay::{Overlay, Anchor, TextStyle, OverlayTexture};
 use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
+use crate::creature::{Creature, Senses, SimpleCreature};
 
 const RENDER_WIDTH: usize = 320;
 const RENDER_HEIGHT: usize = 180;
@@ -100,13 +102,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(10.0, 4.0, -10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
         Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(-10.0, 4.0, 10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
         Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(10.0, 4.0, 10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
-
-        Object::new(
-            Geometry::Cube,
-            Material::solid(hex(0xD0D0D0)),
-            DVec3::new(0.0, 2.0, 0.0),
-            DQuat::from_rotation_x(50f64.to_radians()),
-            DVec3::new(4.0, 0.2, 4.0)),
     ];
 
     let directional_light = DirectionalLight {
@@ -125,17 +120,23 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
 
+    let mut creatures = vec![
+        Creature::new(Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 0.0, 0.0)),
+    ];
+
     /*let flashlight = OverlayTexture::load_scaled(
         Path::new("assets/textures/flashlight.png"), 0.5, FilterType::Nearest
     ).expect("assets/textures/flashlight.png");*/
 
     let mut last = Instant::now();
     let mut fps_counter = FpsCounter::new();
+    let start = Instant::now();
 
     while window.is_open() && !window.is_key_down(Key::Escape) {
         let dt = last.elapsed().as_secs_f64().min(0.1);
         last = Instant::now();
         fps_counter.update(dt);
+        let time = start.elapsed().as_secs_f64();
 
         const TURN_SPEED: f64 = 1.5;
 
@@ -159,32 +160,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         if window.is_key_down(Key::Space) { player.jump(); }
 
         player.update(&scene, dt);
-
-        const INTENSITY_STEP: f64 = 0.05;
-        const MAX_INTENSITY: f64 = 3.0;
-
-        if let Some(light) = scene.directional_light.as_mut() {
-            // Hold Shift for bigger steps
-            let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
-            let step = if shift { INTENSITY_STEP * 5.0 } else { INTENSITY_STEP };
-
-            let mut changed = false;
-            if window.is_key_pressed(Key::PageUp, KeyRepeat::Yes) {
-                light.intensity = (light.intensity + step).min(MAX_INTENSITY);
-                changed = true;
-            }
-            if window.is_key_pressed(Key::PageDown, KeyRepeat::Yes) {
-                light.intensity = (light.intensity - step).max(0.0);
-                changed = true;
-            }
-
-            if changed {
-                window.set_title(&format!("Light intensity: {:.2}", light.intensity));
-            }
-        }
-
         let camera = player.camera(half_w, half_h);
 
+        // Creatures
+        for creature in &mut creatures {
+            let senses = Senses {
+                player_pos: player.position,
+                time,
+                dt,
+            };
+            creature.update(&mut scene, &senses);
+        }
+
+        // Render
         render(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera, &scene);
 
         upscale(&render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &mut overlay_buffer, RENDER_TO_OVERLAY);
