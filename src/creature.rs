@@ -6,6 +6,7 @@ use crate::geometry::Geometry;
 use crate::material::{Material, hex};
 use crate::object::Object;
 use crate::scene::Scene;
+use crate::debug::DebugDraw;
 
 #[allow(dead_code)]
 pub struct Senses {
@@ -123,6 +124,20 @@ impl Creature {
         let (pos, rot) = self.body.joint_transform(bone);
         self.eye_position = pos + rot * offset;
     }
+
+    pub fn draw_debug(&self, debug: &mut DebugDraw) {
+        self.body.draw_debug(debug);
+
+        // Eye and view direction
+        let forward = DVec3::new(self.motion.yaw.sin(), 0.0, self.motion.yaw.cos());
+        debug.point(self.eye_position, 0x00FF00);
+        debug.line(self.eye_position, self.eye_position + forward * 2.0, 0x00FF00);
+
+        // target
+        if let Some(target ) = self.current_intent.move_to {
+            debug.point(target, 0xFF0000);
+        }
+    }
 }
 
 
@@ -230,6 +245,16 @@ impl Body {
 
     pub fn joint_transform(&self, bone: usize) -> (DVec3, DQuat) {
         self.world[bone]
+    }
+
+    pub fn draw_debug(&self, debug: &mut DebugDraw) {
+        for (i, bone) in self.plan.bones.iter().enumerate() {
+            let pos = self.world[i].0;
+            debug.point(pos, 0xFFFF00);
+            if let Some(parent) = bone.parent {
+                debug.line(self.world[parent].0, pos, 0xFFFF00);
+            }
+        }
     }
 }
 

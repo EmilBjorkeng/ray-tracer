@@ -1,5 +1,5 @@
 use glam::{DQuat, DVec2, DVec3, IVec2};
-use minifb::{Key, Scale, Window, WindowOptions};
+use minifb::{Key, Scale, Window, WindowOptions, KeyRepeat};
 use std::time::Instant;
 use std::f64::consts::FRAC_PI_2;
 use std::error::Error;
@@ -20,6 +20,7 @@ mod fps;
 mod bvh;
 mod sky;
 mod creature;
+mod debug;
 
 use crate::render::render;
 use crate::object::Object;
@@ -32,6 +33,7 @@ use crate::overlay::{Overlay, Anchor, TextStyle, OverlayTexture};
 use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
 use crate::creature::{Creature, Senses, SimpleCreature};
+use crate::debug::DebugDraw;
 
 const RENDER_WIDTH: usize = 320;
 const RENDER_HEIGHT: usize = 180;
@@ -119,6 +121,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     ];
 
     let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
+    let mut debug = DebugDraw::new();
 
     let mut creatures = vec![
         Creature::new(Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 0.0, 0.0)),
@@ -162,6 +165,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         player.update(&scene, dt);
         let camera = player.camera(half_w, half_h);
 
+        if window.is_key_pressed(Key::F3, KeyRepeat::No) {
+            debug.enabled = !debug.enabled;
+        }
+
         // Creatures
         for creature in &mut creatures {
             let senses = Senses {
@@ -170,10 +177,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 dt,
             };
             creature.update(&mut scene, &senses);
+            creature.draw_debug(&mut debug);
         }
 
         // Render
         render(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera, &scene);
+        debug.draw(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera);
+
 
         upscale(&render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &mut overlay_buffer, RENDER_TO_OVERLAY);
 
