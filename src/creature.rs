@@ -1,16 +1,18 @@
 use glam::{DQuat, DVec3};
 use std::f64::consts::{PI, TAU};
-use rand::RngExt;
 
 use crate::geometry::Geometry;
-use crate::material::{Material, hex};
+use crate::material::Material;
 use crate::object::Object;
-use crate::scene::Scene;
+use crate::scene::{Scene, View};
 use crate::debug::DebugDraw;
+use crate::player::Player;
 
 #[allow(dead_code)]
 pub struct Senses {
     pub player_pos: DVec3,
+    pub seen_by_player: bool,
+    pub sees_player: bool,
     pub time: f64,
     pub dt: f64,
 }
@@ -33,32 +35,38 @@ pub trait CreatureKind {
     fn build(&mut self) -> BodyPlan;
     fn think(&mut self,  motion: &Motion, current_intent: &Intent, senses: &Senses) -> Intent;
     fn animate(&mut self, motion: &Motion, senses: &Senses, pose: &mut Pose);
+
     fn eye(&self) -> (usize, DVec3);
+    fn sight_targets(&self) -> &[(usize, DVec3)];
     fn max_speed(&self) -> f64;
+    fn view_range(&self) -> f64;
+    fn fov(&self) -> f64;
 }
 
 pub struct Creature {
+    pub id: u32,
     kind: Box<dyn CreatureKind>,
     body: Body,
     pose: Pose,
     pub motion: Motion,
     pub current_intent: Intent,
     eye_position: DVec3,
+    sight_targets: Vec<DVec3>,
 }
 
 impl Creature {
     const TURN_SHARPNESS: f64 = 10.0;
 
-    pub fn new(mut kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, pos: DVec3) -> Self {
+    pub fn new(id: u32, mut kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, pos: DVec3) -> Self {
         let plan = kind.build();
-        let mut body = Body::spawn(plan, objects);
+        let mut body = Body::spawn(plan, objects, id);
         let mut pose = Pose::rest(body.bone_count());
 
         pose.root_pos = pos;
         body.apply(&pose, objects);
 
         let mut creature = Creature {
-            kind, body, pose,
+            id, kind, body, pose,
             motion: Motion {
                 pos,
                 velocity: DVec3::ZERO,
@@ -66,10 +74,16 @@ impl Creature {
                 speed: 0.0,
                 distance: 0.0,
             },
+            current_intent: Intent {
+                move_to: None,
+                move_dir: DVec3::ZERO,
+                look_at: None
+            },
             eye_position: pos,
-            current_intent: Intent { move_to: None, move_dir: DVec3::ZERO, look_at: None },
+            sight_targets: Vec::new(),
         };
-        creature.update_eye_position();
+        creature.update_attachments();
+
         creature
     }
 
@@ -111,7 +125,7 @@ impl Creature {
     pub fn apply(&mut self, objects: &mut [Object], senses: &Senses) {
         self.kind.animate(&self.motion, senses, &mut self.pose);
         self.body.apply(&self.pose, objects);
-        self.update_eye_position();
+        self.update_attachments();
     }
 
     #[allow(dead_code)]
@@ -119,23 +133,50 @@ impl Creature {
         self.eye_position
     }
 
-    fn update_eye_position(&mut self) {
+    pub fn sight_targets(&self) -> &[DVec3] {
+        &self.sight_targets
+    }
+
+    fn update_attachments(&mut self) {
         let (bone, offset) = self.kind.eye();
         let (pos, rot) = self.body.joint_transform(bone);
         self.eye_position = pos + rot * offset;
+
+        self.sight_targets.clear();
+        for &(bone, offset) in self.kind.sight_targets() {
+            let (pos, rot) = self.body.joint_transform(bone);
+            self.sight_targets.push(pos + rot * offset);
+        }
     }
 
-    pub fn draw_debug(&self, debug: &mut DebugDraw) {
+    pub fn can_see_player(&self, player: &Player, scene: &Scene) -> bool {
+        let targets = player.sight_targets.iter().map(|&offset| player.position + offset);
+        let view = View {
+            eye: self.eye_position,
+            forward: DVec3::new(self.motion.yaw.sin(), 0.0, self.motion.yaw.cos()),
+            fov: self.kind.fov(),
+            max_range: self.kind.view_range(),
+        };
+        scene.any_visible(&view, targets, |obj| obj.owner == Some(self.id))
+    }
+
+    pub fn draw_debug(&self, debug: &mut DebugDraw, sees_player: bool) {
         self.body.draw_debug(debug);
 
-        // Eye and view direction
+        // Eye and view direction (red while it sees the player)
+        let colour = if sees_player { 0xFF0000 } else { 0x00FF00 };
         let forward = DVec3::new(self.motion.yaw.sin(), 0.0, self.motion.yaw.cos());
-        debug.point(self.eye_position, 0x00FF00);
-        debug.line(self.eye_position, self.eye_position + forward * 2.0, 0x00FF00);
+        debug.point(self.eye_position, colour);
+        debug.line(self.eye_position, self.eye_position + forward * 2.0, colour);
 
         // target
         if let Some(target ) = self.current_intent.move_to {
             debug.point(target, 0xFF0000);
+        }
+
+        // Sight targets
+        for &target in &self.sight_targets {
+            debug.point(target, 0x00FFFF);
         }
     }
 }
@@ -197,18 +238,19 @@ pub struct Body {
 }
 
 impl Body {
-    pub fn spawn(plan: BodyPlan, objects: &mut Vec<Object>) -> Self {
+    pub fn spawn(plan: BodyPlan, objects: &mut Vec<Object>, owner: u32) -> Self {
         let indices = plan
             .parts
             .iter()
             .map(|part| {
-                let obj = Object::new(
+                let mut obj = Object::new(
                     part.geometry.clone(),
                     part.material.clone(),
                     DVec3::ZERO,
                     DQuat::IDENTITY,
                     part.scale,
                 );
+                obj.owner = Some(owner);
                 objects.push(obj);
                 objects.len() - 1
             })
@@ -255,123 +297,5 @@ impl Body {
                 debug.line(self.world[parent].0, pos, 0xFFFF00);
             }
         }
-    }
-}
-
-// Simple Creature
-pub struct SimpleCreature {
-    root: usize,
-    legs_upper: [usize; 2],
-    legs_lower: [usize; 2],
-    arms_upper: [usize; 2],
-    arms_lower: [usize; 2],
-}
-
-impl SimpleCreature {
-    const STRIDE: f64 = 0.6;
-    const STOP_DISTANCE: f64 = 0.1;
-
-    const LEG: f64 = 0.45; // length of each leg segment
-    const ARM: f64 = 0.28; // length of each arm segment
-
-    pub fn new() -> Self {
-        SimpleCreature {
-            root: 0,
-            legs_upper: [0; 2],
-            legs_lower: [0; 2],
-            arms_upper: [0; 2],
-            arms_lower: [0; 2],
-        }
-    }
-
-    fn limb(plan: &mut BodyPlan, bone: usize, material: &Material, length: f64, half_width: f64) {
-        plan.part(
-            bone,
-            Geometry::Cube,
-            material.clone(),
-            DVec3::new(0.0, -length / 2.0, 0.0),
-            DVec3::new(half_width, length / 2.0, half_width),
-        );
-    }
-
-    fn walk_to(motion: &Motion, target: DVec3) -> Intent {
-        let mut to_target = target - motion.pos;
-        to_target.y = 0.0;
-        let dist = to_target.length();
-
-        let move_dir = if dist > Self::STOP_DISTANCE { to_target / dist } else { DVec3::ZERO };
-
-        Intent { move_to: Some(target), move_dir, look_at: Some(target) }
-    }
-}
-
-impl CreatureKind for SimpleCreature {
-    fn build(&mut self) -> BodyPlan {
-        let mut plan = BodyPlan::default();
-
-        let light = Material::solid(hex(0xB4B8BE));
-        let dark = Material::solid(hex(0x5C6168));
-
-        // Root sits at the hips
-        self.root = plan.bone(None, DVec3::new(0.0, 2.0 * Self::LEG, 0.0));
-
-        // Torso and head
-        plan.part(self.root, Geometry::Cube, light.clone(), DVec3::new(0.0, 0.3, 0.0), DVec3::new(0.2, 0.3, 0.11));
-        plan.part(self.root, Geometry::Cube, light.clone(), DVec3::new(0.0, 0.75, 0.0), DVec3::new(0.13, 0.13, 0.13));
-
-        for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
-            self.legs_upper[i] = plan.bone(Some(self.root), DVec3::new(0.1 * side, 0.0, 0.0));
-            Self::limb(&mut plan, self.legs_upper[i], &dark, Self::LEG, 0.07);
-            self.legs_lower[i] = plan.bone(Some(self.legs_upper[i]), DVec3::new(0.0, -Self::LEG, 0.0));
-            Self::limb(&mut plan, self.legs_lower[i], &dark, Self::LEG, 0.06);
-
-            self.arms_upper[i] = plan.bone(Some(self.root), DVec3::new(0.27 * side, 0.56, 0.0));
-            Self::limb(&mut plan, self.arms_upper[i], &dark, Self::ARM, 0.05);
-            self.arms_lower[i] = plan.bone(Some(self.arms_upper[i]), DVec3::new(0.0, -Self::ARM, 0.0));
-            Self::limb(&mut plan, self.arms_lower[i], &dark, Self::ARM, 0.045);
-        }
-
-        plan
-    }
-
-    fn think(&mut self, motion: &Motion, current_intent: &Intent, _senses: &Senses) -> Intent {
-        let target = match current_intent.move_to {
-            Some(t) if (t - motion.pos).with_y(0.0).length_squared() >= 0.2 * 0.2 => t,
-            _ => {
-                let mut rng = rand::rng();
-                let x: f64 = rng.random_range(-10.0..10.0);
-                let z: f64 = rng.random_range(-10.0..10.0);
-                DVec3::new(x, 0.0, z)
-            }
-        };
-
-        Self::walk_to(motion, target)
-    }
-
-    fn animate(&mut self, motion: &Motion, _senses: &Senses, pose: &mut Pose) {
-        let phase = motion.distance / Self::STRIDE * PI;
-        let bob = 0.03 * (2.0 * phase).cos();
-
-        pose.root_pos = motion.pos + DVec3::Y * bob;
-        pose.root_rot = DQuat::from_rotation_y(motion.yaw);
-
-        for i in 0..2 {
-            let leg = phase + PI * i as f64;
-            let arm = leg + PI; // arms swing opposite to the leg on the same side
-
-            pose.bones[self.legs_upper[i]] = DQuat::from_rotation_x(0.5 * leg.sin());
-            pose.bones[self.legs_lower[i]] = DQuat::from_rotation_x(0.5 * leg.cos().max(0.0));
-
-            pose.bones[self.arms_upper[i]] = DQuat::from_rotation_x(0.4 * arm.sin());
-            pose.bones[self.arms_lower[i]] = DQuat::from_rotation_x(-0.4 * arm.cos().max(0.0));
-        }
-    }
-
-    fn eye(&self) -> (usize, DVec3) {
-        (self.root, DVec3::new(0.0, 0.78, 0.13))
-    }
-
-    fn max_speed(&self) -> f64 {
-        1.5
     }
 }

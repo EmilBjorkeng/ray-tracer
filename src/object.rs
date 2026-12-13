@@ -16,6 +16,8 @@ pub struct Object {
     to_world: DAffine3,
     to_local: DAffine3,
     bounds: Aabb,
+
+    pub owner: Option<u32>,
 }
 
 #[allow(dead_code)]
@@ -28,6 +30,7 @@ impl Object {
             to_world: DAffine3::IDENTITY,
             to_local: DAffine3::IDENTITY,
             bounds: Aabb { min: DVec3::ZERO, max: DVec3::ZERO },
+            owner: None,
         };
         obj.update_transform();
         obj

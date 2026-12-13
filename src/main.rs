@@ -20,6 +20,7 @@ mod fps;
 mod bvh;
 mod sky;
 mod creature;
+mod simple_creature;
 mod debug;
 
 use crate::render::render;
@@ -32,7 +33,8 @@ use crate::scene::Scene;
 use crate::overlay::{Overlay, Anchor, TextStyle, OverlayTexture};
 use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
-use crate::creature::{Creature, Senses, SimpleCreature};
+use crate::creature::{Creature, Senses, CreatureKind};
+use crate::simple_creature::SimpleCreature;
 use crate::debug::DebugDraw;
 
 const RENDER_WIDTH: usize = 320;
@@ -53,6 +55,7 @@ const _: () = assert!(
 );
 
 const FOV_DEG: f64 = 60.0;
+const VIEW_MARGIN: f64 = 1.35;
 
 fn upscale(src: &[u32], src_w: usize, src_h: usize, dst: &mut [u32], scale: usize) {
     let dst_w = src_w * scale;
@@ -91,6 +94,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let half_h = (FOV_DEG.to_radians() / 2.0).tan();
     let half_w = half_h * RENDER_WIDTH as f64 / RENDER_HEIGHT as f64;
+    let player_view_fov = 2.0 * (half_w * VIEW_MARGIN).atan();
 
     let mut player = Player::new(DVec3::new(0.0, 0.0, 5.0), 0.0, 0.0);
 
@@ -123,8 +127,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
     let mut debug = DebugDraw::new();
 
+    let mut next_id = 0;
+    let mut spawn = |kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, pos: DVec3| {
+        let creature = Creature::new(next_id, kind, objects, pos);
+        next_id += 1;
+        creature
+    };
+
     let mut creatures = vec![
-        Creature::new(Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 0.0, 0.0)),
+        spawn(Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 0.0, 0.0)),
     ];
 
     /*let flashlight = OverlayTexture::load_scaled(
@@ -173,11 +184,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         for creature in &mut creatures {
             let senses = Senses {
                 player_pos: player.position,
+                seen_by_player: player.can_see(creature.sight_targets(), creature.id, &scene, player_view_fov),
+                sees_player: creature.can_see_player(&player, &scene),
                 time,
                 dt,
             };
             creature.update(&mut scene, &senses);
-            creature.draw_debug(&mut debug);
+            creature.draw_debug(&mut debug, senses.sees_player);
         }
 
         // Render

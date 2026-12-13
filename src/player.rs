@@ -3,7 +3,7 @@ use std::f64::consts::TAU;
 
 use crate::render::Camera;
 use crate::physics::{self, Capsule, GRAVITY, FRICTION, AIR_FRICTION, MAX_SLOPE_COS};
-use crate::scene::Scene;
+use crate::scene::{Scene, View};
 
 pub struct Player {
     pub position: DVec3,
@@ -11,6 +11,7 @@ pub struct Player {
     pub yaw: f64,
     pub pitch: f64,
     on_ground: bool,
+    pub sight_targets: Vec<DVec3>,
 }
 
 impl Default for Player {
@@ -21,6 +22,11 @@ impl Default for Player {
             yaw: 0.0,
             pitch: 0.0,
             on_ground: false,
+            sight_targets: vec![
+                DVec3::new(0.0, 0.2, 0.0),
+                DVec3::new(0.0, 0.9, 0.0),
+                DVec3::new(0.0, 1.6, 0.0),
+            ],
         }
     }
 }
@@ -121,5 +127,15 @@ impl Player {
             half_w,
             half_h,
         }
+    }
+
+    pub fn can_see(&self, targets: &[DVec3], owner: u32, scene: &Scene, fov: f64) -> bool {
+        let view = View {
+            eye: self.eye(),
+            forward: self.forward(),
+            fov,
+            max_range: f64::INFINITY,
+        };
+        scene.any_visible(&view, targets.iter().copied(), |obj| obj.owner == Some(owner))
     }
 }

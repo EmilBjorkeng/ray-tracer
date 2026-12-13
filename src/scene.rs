@@ -7,6 +7,13 @@ use crate::geometry::SurfaceHit;
 
 pub const EPS: f64 = 1e-6;
 
+pub struct View {
+    pub eye: DVec3,
+    pub forward: DVec3,
+    pub fov: f64,
+    pub max_range: f64,
+}
+
 pub struct Scene {
     pub objects: Vec<Object>,
     pub lights: Vec<Light>,
@@ -48,5 +55,33 @@ impl Scene {
         } else {
             diffuse * radiance
         }
+    }
+
+    pub fn any_visible(&self, view: &View, targets: impl IntoIterator<Item = DVec3>, skip: impl Fn(&Object) -> bool) -> bool {
+        let cos_half_fov = (view.fov / 2.0).cos();
+
+        for target in targets {
+            let to_target = target - view.eye;
+            let t_max = to_target.length();
+            if t_max < EPS {
+                return true;
+            }
+
+            // Range
+            if t_max > view.max_range {
+                continue;
+            }
+
+            // Cone
+            let direction = to_target / t_max;
+            if view.forward.dot(direction) < cos_half_fov {
+                continue;
+            }
+
+            if !self.any_hit_filtered(&Ray { origin: view.eye, direction }, EPS, t_max, &skip) {
+                return true;
+            }
+        }
+        false
     }
 }
