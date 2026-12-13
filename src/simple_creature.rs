@@ -5,6 +5,7 @@ use rand::RngExt;
 use crate::creature::{BodyPlan, CreatureKind, Intent, Motion, Pose, Senses};
 use crate::geometry::Geometry;
 use crate::material::{Material, hex};
+use crate::physics::Capsule;
 
 pub struct SimpleCreature {
     root: usize,
@@ -121,6 +122,10 @@ impl CreatureKind for SimpleCreature {
             pose.bones[self.arms_upper[i]] = DQuat::from_rotation_x(0.4 * arm.sin());
             pose.bones[self.arms_lower[i]] = DQuat::from_rotation_x(-0.4 * arm.cos().max(0.0));
         }
+    }
+
+    fn hitbox(&self) -> Capsule {
+        Capsule { radius: 0.25, height: 1.8 }
     }
 
     fn eye(&self) -> (usize, DVec3) {

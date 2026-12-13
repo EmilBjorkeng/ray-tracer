@@ -53,13 +53,13 @@ pub fn capsule_contact(a: DVec3, b: DVec3, obj: &Object) -> (DVec3, DVec3) {
     (s, c)
 }
 
-pub fn resolve_collisions(scene: &Scene, capsule: &Capsule, position: &mut DVec3, velocity: &mut DVec3, max_slope_cos: f64) -> bool {
+pub fn resolve_collisions(scene: &Scene, capsule: &Capsule, position: &mut DVec3, velocity: &mut DVec3, max_slope_cos: f64, skip: impl Fn(&Object) -> bool) -> bool {
     let mut on_ground = false;
 
     for _ in 0..4 {
         let mut pushed = false;
         for obj in &scene.objects {
-            if !capsule.bounds(*position).overlaps(&obj.bounds()) {
+            if skip(obj) || !capsule.bounds(*position).overlaps(&obj.bounds()) {
                 continue;
             }
             let (a, b) = capsule.segment(*position);
@@ -86,4 +86,79 @@ pub fn resolve_collisions(scene: &Scene, capsule: &Capsule, position: &mut DVec3
     }
 
     on_ground
+}
+
+pub fn closest_points_segments(p1: DVec3, q1: DVec3, p2: DVec3, q2: DVec3) -> (DVec3, DVec3) {
+    const SMALL: f64 = 1e-12;
+
+    let d1 = q1 - p1;
+    let d2 = q2 - p2;
+    let r = p1 - p2;
+    let a = d1.dot(d1);
+    let e = d2.dot(d2);
+    let f = d2.dot(r);
+
+    if a <= SMALL && e <= SMALL {
+        return (p1, p2);
+    }
+
+    let (s, t);
+    if a <= SMALL {
+        s = 0.0;
+        t = (f / e).clamp(0.0, 1.0);
+    } else {
+        let c = d1.dot(r);
+        if e <= SMALL {
+            t = 0.0;
+            s = (-c / a).clamp(0.0, 1.0);
+        } else {
+            let b = d1.dot(d2);
+            let denom = a * e - b * b;
+
+            let mut s_tmp = if denom > SMALL { ((b * f - c * e) / denom).clamp(0.0, 1.0) } else { 0.0 };
+            let mut t_tmp = (b * s_tmp + f) / e;
+
+            if t_tmp < 0.0 {
+                t_tmp = 0.0;
+                s_tmp = (-c / a).clamp(0.0, 1.0);
+            } else if t_tmp > 1.0 {
+                t_tmp = 1.0;
+                s_tmp = ((b - c) / a).clamp(0.0, 1.0);
+            }
+            s = s_tmp;
+            t = t_tmp;
+        }
+    }
+
+    (p1 + d1 * s, p2 + d2 * t)
+}
+
+pub fn push_out_of_capsule(
+    a_pos: &mut DVec3,
+    a_vel: &mut DVec3,
+    a: &Capsule,
+    b_pos: DVec3,
+    b: &Capsule,
+    max_slope_cos: f64,
+) -> bool {
+    let (a0, a1) = a.segment(*a_pos);
+    let (b0, b1) = b.segment(b_pos);
+    let (pa, pb) = closest_points_segments(a0, a1, b0, b1);
+
+    let offset = pa - pb;
+    let dist = offset.length();
+    let min_dist = a.radius + b.radius;
+    if dist >= min_dist {
+        return false;
+    }
+
+    let normal = if dist > 1e-9 { offset / dist } else { DVec3::X };
+
+    *a_pos += normal * (min_dist - dist);
+    let into = a_vel.dot(normal);
+    if into < 0.0 {
+        *a_vel -= normal * into;
+    }
+
+    normal.y > max_slope_cos
 }

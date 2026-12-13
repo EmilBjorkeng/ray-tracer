@@ -27,6 +27,48 @@ impl DebugDraw {
         }
     }
 
+    pub fn capsule(&mut self, bottom: DVec3, radius: f64, height: f64, colour: u32) {
+        if !self.enabled {
+            return;
+        }
+        let low = bottom + DVec3::Y * radius;
+        let high = bottom + DVec3::Y * (height - radius);
+
+        self.circle(low, radius, colour);
+        self.circle(high, radius, colour);
+        for dir in [DVec3::X, -DVec3::X, DVec3::Z, -DVec3::Z] {
+            self.line(low + dir * radius, high + dir * radius, colour);
+        }
+
+        // Half circles over the top and under the bottom, in two planes
+        for axis in [DVec3::X, DVec3::Z] {
+            self.arc(high, axis, DVec3::Y, radius, colour);
+            self.arc(low, axis, -DVec3::Y, radius, colour);
+        }
+    }
+
+    fn arc(&mut self, centre: DVec3, side: DVec3, up: DVec3, radius: f64, colour: u32) {
+        const SEGMENTS: usize = 8;
+        let at = |i: usize| {
+            let angle = i as f64 / SEGMENTS as f64 * std::f64::consts::PI;
+            centre + (side * angle.cos() + up * angle.sin()) * radius
+        };
+        for i in 0..SEGMENTS {
+            self.line(at(i), at(i + 1), colour);
+        }
+    }
+
+    pub fn circle(&mut self, centre: DVec3, radius: f64, colour: u32) {
+        const SEGMENTS: usize = 16;
+        let at = |i: usize| {
+            let angle = i as f64 / SEGMENTS as f64 * std::f64::consts::TAU;
+            centre + DVec3::new(angle.cos(), 0.0, angle.sin()) * radius
+        };
+        for i in 0..SEGMENTS {
+            self.line(at(i), at(i + 1), colour);
+        }
+    }
+
     pub fn draw(&mut self, buffer: &mut [u32], width: usize, height: usize, camera: &Camera) {
         if self.enabled {
             let projector = Projector::new(camera, width, height);

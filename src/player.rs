@@ -78,7 +78,7 @@ impl Player {
         self.velocity.y += Self::JUMP_SPEED;
     }
 
-    pub fn update(&mut self, scene: &Scene, dt: f64) {
+    pub fn update(&mut self, scene: &Scene, creatures: &[(DVec3, Capsule)], dt: f64) {
         self.velocity.y -= GRAVITY * dt;
         self.velocity = physics::apply_drag(self.velocity, Self::DRAG, dt);
 
@@ -95,12 +95,19 @@ impl Player {
         for _ in 0..substeps {
             self.position += sub;
 
+            for (pos, capsule) in creatures {
+                if physics::push_out_of_capsule(&mut self.position, &mut self.velocity, &Self::CAPSULE, *pos, capsule, MAX_SLOPE_COS) {
+                    self.on_ground = true;
+                }
+            }
+
             let grounded = physics::resolve_collisions(
                 scene,
                 &Self::CAPSULE,
                 &mut self.position,
                 &mut self.velocity,
                 MAX_SLOPE_COS,
+                |obj| obj.owner.is_some(),
             );
             if grounded {
                 self.on_ground = true;

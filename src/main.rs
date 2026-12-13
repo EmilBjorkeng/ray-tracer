@@ -36,6 +36,7 @@ use crate::fps::FpsCounter;
 use crate::creature::{Creature, Senses, CreatureKind};
 use crate::simple_creature::SimpleCreature;
 use crate::debug::DebugDraw;
+use crate::physics::Capsule;
 
 const RENDER_WIDTH: usize = 320;
 const RENDER_HEIGHT: usize = 180;
@@ -135,7 +136,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let mut creatures = vec![
-        spawn(Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 0.0, 0.0)),
+        spawn(Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 2.0, 0.0)),
     ];
 
     /*let flashlight = OverlayTexture::load_scaled(
@@ -173,7 +174,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         // Jump
         if window.is_key_down(Key::Space) { player.jump(); }
 
-        player.update(&scene, dt);
+        let creature_capsules: Vec<(DVec3, Capsule)> = creatures
+            .iter()
+            .map(|c| (c.motion.pos, c.hitbox()))
+            .collect();
+        player.update(&scene, &creature_capsules, dt);
         let camera = player.camera(half_w, half_h);
 
         if window.is_key_pressed(Key::F3, KeyRepeat::No) {
@@ -196,7 +201,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         // Render
         render(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera, &scene);
         debug.draw(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera);
-
 
         upscale(&render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &mut overlay_buffer, RENDER_TO_OVERLAY);
 

@@ -7,6 +7,7 @@ use crate::object::Object;
 use crate::scene::{Scene, View};
 use crate::debug::DebugDraw;
 use crate::player::Player;
+use crate::physics::{self, Capsule, GRAVITY, MAX_SLOPE_COS};
 
 #[allow(dead_code)]
 pub struct Senses {
@@ -26,6 +27,7 @@ pub struct Intent {
 pub struct Motion {
     pub pos: DVec3,
     pub velocity: DVec3,
+    pub on_ground: bool,
     pub yaw: f64,
     pub speed: f64,
     pub distance: f64,
@@ -36,6 +38,7 @@ pub trait CreatureKind {
     fn think(&mut self,  motion: &Motion, current_intent: &Intent, senses: &Senses) -> Intent;
     fn animate(&mut self, motion: &Motion, senses: &Senses, pose: &mut Pose);
 
+    fn hitbox(&self) -> Capsule;
     fn eye(&self) -> (usize, DVec3);
     fn sight_targets(&self) -> &[(usize, DVec3)];
     fn max_speed(&self) -> f64;
@@ -70,6 +73,7 @@ impl Creature {
             motion: Motion {
                 pos,
                 velocity: DVec3::ZERO,
+                on_ground: false,
                 yaw: 0.0,
                 speed: 0.0,
                 distance: 0.0,
@@ -88,19 +92,41 @@ impl Creature {
     }
 
     pub fn update(&mut self, scene: &mut Scene, senses: &Senses) {
-        self.step(senses);
+        self.step(scene, senses);
         self.apply(&mut scene.objects, senses);
     }
 
-    pub fn step(&mut self, senses: &Senses) {
+    pub fn step(&mut self, scene: &Scene, senses: &Senses) {
         self.current_intent = self.kind.think(&self.motion, &self.current_intent, senses);
 
         let walk = self.current_intent.move_dir.clamp_length_max(1.0) * self.kind.max_speed();
         self.motion.velocity.x = walk.x;
         self.motion.velocity.z = walk.z;
+        self.motion.velocity.y -= GRAVITY * senses.dt;
 
+        let hitbox = self.kind.hitbox();
         let old_pos = self.motion.pos;
-        self.motion.pos += self.motion.velocity * senses.dt;
+
+        let step = self.motion.velocity * senses.dt;
+        let substeps = (step.length() / (hitbox.radius * 0.5)).ceil().max(1.0) as usize;
+        let sub = step / substeps as f64;
+
+        self.motion.on_ground = false;
+        for _ in 0..substeps {
+            self.motion.pos += sub;
+
+            let grounded = physics::resolve_collisions(
+                scene,
+                &hitbox,
+                &mut self.motion.pos,
+                &mut self.motion.velocity,
+                MAX_SLOPE_COS,
+                |obj| obj.owner == Some(self.id),
+            );
+            if grounded {
+                self.motion.on_ground = true;
+            }
+        }
 
         let mut moved = self.motion.pos - old_pos;
         moved.y = 0.0;
@@ -126,6 +152,10 @@ impl Creature {
         self.kind.animate(&self.motion, senses, &mut self.pose);
         self.body.apply(&self.pose, objects);
         self.update_attachments();
+    }
+
+    pub fn hitbox(&self) -> Capsule {
+        self.kind.hitbox()
     }
 
     #[allow(dead_code)]
@@ -169,7 +199,7 @@ impl Creature {
         debug.point(self.eye_position, colour);
         debug.line(self.eye_position, self.eye_position + forward * 2.0, colour);
 
-        // target
+        // Target
         if let Some(target ) = self.current_intent.move_to {
             debug.point(target, 0xFF0000);
         }
@@ -178,9 +208,12 @@ impl Creature {
         for &target in &self.sight_targets {
             debug.point(target, 0x00FFFF);
         }
+
+        // Hitbox
+        let hitbox = self.kind.hitbox();
+        debug.capsule(self.motion.pos, hitbox.radius, hitbox.height, 0xFF00FF);
     }
 }
-
 
 pub struct Bone {
     pub parent: Option<usize>,
