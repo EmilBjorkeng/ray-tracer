@@ -86,12 +86,7 @@ impl CreatureKind for SimpleCreature {
     }
 
     fn think(&mut self, motion: &Motion, current_intent: &Intent, senses: &Senses) -> Intent {
-        if let Some(t) = senses.command_target {
-            self.picked_at = senses.time;
-            return Intent { move_to: Some(t), move_dir: DVec3::ZERO, look_at: None };
-        }
-
-        let keep = match current_intent.move_to {
+        let keep = match current_intent.target {
             Some(t) => {
                 (t - motion.pos).with_y(0.0).length_squared() >= Self::ARRIVED * Self::ARRIVED
                     && senses.time - self.picked_at < Self::GIVE_UP_TIME
@@ -100,7 +95,7 @@ impl CreatureKind for SimpleCreature {
         };
 
         let target = if keep {
-            current_intent.move_to
+            current_intent.target
         } else {
             self.picked_at = senses.time;
             let options = senses.pathfinder.reachable_from(motion.pos);
@@ -112,7 +107,7 @@ impl CreatureKind for SimpleCreature {
             }
         };
 
-        Intent { move_to: target, move_dir: DVec3::ZERO, look_at: None }
+        Intent { target, move_dir: DVec3::ZERO, look_at: None }
     }
 
     fn animate(&mut self, motion: &Motion, _senses: &Senses, pose: &mut Pose) {

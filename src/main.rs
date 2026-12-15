@@ -206,11 +206,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
 
-        let command_target = if window.is_key_pressed(Key::T, KeyRepeat::No) {
-            Some(player.position)
-        } else {
-            None
-        };
+        if window.is_key_pressed(Key::T, KeyRepeat::No) {
+            creatures[0].current_intent.target = Some(player.position);
+        }
 
         // Creatures
         for creature in &mut creatures {
@@ -221,7 +219,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 time,
                 dt,
                 pathfinder: &pathfinder,
-                command_target,
             };
             creature.update(&mut scene, &senses);
             creature.draw_debug(&mut debug, senses.sees_player);

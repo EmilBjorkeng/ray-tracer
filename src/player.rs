@@ -2,7 +2,12 @@ use glam::{DVec3, DVec2, DMat3, DMat4};
 use std::f64::consts::TAU;
 
 use crate::render::Camera;
-use crate::physics::{self, Capsule, GRAVITY, FRICTION, AIR_FRICTION, MAX_SLOPE_COS};
+use crate::physics::{
+    self, Capsule,
+    GRAVITY, FRICTION,
+    AIR_FRICTION, MAX_SLOPE_COS,
+    MAX_SUBSTEPS,
+};
 use crate::scene::{Scene, View};
 
 pub struct Player {
@@ -88,7 +93,7 @@ impl Player {
         self.velocity.z *= damping;
 
         let step = self.velocity * dt;
-        let substeps = (step.length() / (Self::CAPSULE.radius * 0.5)).ceil().max(1.0) as usize;
+        let substeps = ((step.length() / (Self::CAPSULE.radius * 0.5)).ceil() as usize).clamp(1, MAX_SUBSTEPS);
         let sub = step / substeps as f64;
 
         self.on_ground = false;

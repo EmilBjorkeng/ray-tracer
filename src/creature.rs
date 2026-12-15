@@ -7,7 +7,7 @@ use crate::object::Object;
 use crate::scene::{Scene, View};
 use crate::debug::DebugDraw;
 use crate::player::Player;
-use crate::physics::{self, Capsule, GRAVITY, MAX_SLOPE_COS};
+use crate::physics::{self, Capsule, GRAVITY, MAX_SLOPE_COS, MAX_SUBSTEPS};
 
 use crate::pathfinding::{PathFollower, Pathfinder};
 
@@ -19,11 +19,10 @@ pub struct Senses<'a> {
     pub time: f64,
     pub dt: f64,
     pub pathfinder: &'a Pathfinder,
-    pub command_target: Option<DVec3>,
 }
 
 pub struct Intent {
-    pub move_to: Option<DVec3>,
+    pub target: Option<DVec3>,
     pub move_dir: DVec3,
     pub look_at: Option<DVec3>,
 }
@@ -84,7 +83,7 @@ impl Creature {
                 distance: 0.0,
             },
             current_intent: Intent {
-                move_to: None,
+                target: None,
                 move_dir: DVec3::ZERO,
                 look_at: None
             },
@@ -106,7 +105,7 @@ impl Creature {
     pub fn step(&mut self, scene: &Scene, senses: &Senses) {
         self.current_intent = self.kind.think(&self.motion, &self.current_intent, senses);
 
-        match self.current_intent.move_to {
+        match self.current_intent.target {
             Some(goal) => {
                 self.current_intent.move_dir = self.path.steer(self.motion.pos, goal, senses.pathfinder, senses.time);
                 if self.current_intent.look_at.is_none() {
@@ -125,7 +124,7 @@ impl Creature {
         let old_pos = self.motion.pos;
 
         let step = self.motion.velocity * senses.dt;
-        let substeps = (step.length() / (hitbox.radius * 0.5)).ceil().max(1.0) as usize;
+        let substeps = ((step.length() / (hitbox.radius * 0.5)).ceil() as usize).clamp(1, MAX_SUBSTEPS);
         let sub = step / substeps as f64;
 
         self.motion.on_ground = false;
@@ -220,7 +219,7 @@ impl Creature {
         debug.line(self.eye_position, self.eye_position + forward * 2.0, colour);
 
         // Target
-        if let Some(target ) = self.current_intent.move_to {
+        if let Some(target ) = self.current_intent.target {
             debug.point(target, 0xFF0000);
         }
 
@@ -234,10 +233,9 @@ impl Creature {
         debug.capsule(self.motion.pos, hitbox.radius, hitbox.height, 0xFF00FF);
 
         // Path
-        let lift = DVec3::Y * 0.1;
         let mut prev = self.motion.pos;
         for &wp in self.path.waypoints() {
-            debug.line(prev + lift, wp + lift, 0x0000FF);
+            debug.line(prev, wp, 0x0000FF);
             prev = wp;
         }
     }

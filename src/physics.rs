@@ -8,6 +8,7 @@ pub const GRAVITY: f64 = 12.0;
 pub const FRICTION: f64 = 10.0;
 pub const AIR_FRICTION: f64 = 2.0; // Controls air control
 pub const MAX_SLOPE_COS: f64 = 0.6427; // 50 deg
+pub const MAX_SUBSTEPS: usize = 16;
 
 // Quadratic air resistance
 // k = GRAVITY / terminal_speed^2
