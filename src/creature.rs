@@ -9,13 +9,17 @@ use crate::debug::DebugDraw;
 use crate::player::Player;
 use crate::physics::{self, Capsule, GRAVITY, MAX_SLOPE_COS};
 
+use crate::pathfinding::{PathFollower, Pathfinder};
+
 #[allow(dead_code)]
-pub struct Senses {
+pub struct Senses<'a> {
     pub player_pos: DVec3,
     pub seen_by_player: bool,
     pub sees_player: bool,
     pub time: f64,
     pub dt: f64,
+    pub pathfinder: &'a Pathfinder,
+    pub command_target: Option<DVec3>,
 }
 
 pub struct Intent {
@@ -33,7 +37,7 @@ pub struct Motion {
     pub distance: f64,
 }
 
-pub trait CreatureKind {
+pub trait CreatureKind: Send {
     fn build(&mut self) -> BodyPlan;
     fn think(&mut self,  motion: &Motion, current_intent: &Intent, senses: &Senses) -> Intent;
     fn animate(&mut self, motion: &Motion, senses: &Senses, pose: &mut Pose);
@@ -55,6 +59,7 @@ pub struct Creature {
     pub current_intent: Intent,
     eye_position: DVec3,
     sight_targets: Vec<DVec3>,
+    path: PathFollower,
 }
 
 impl Creature {
@@ -85,6 +90,7 @@ impl Creature {
             },
             eye_position: pos,
             sight_targets: Vec::new(),
+            path: PathFollower::default(),
         };
         creature.update_attachments();
 
@@ -93,11 +99,22 @@ impl Creature {
 
     pub fn update(&mut self, scene: &mut Scene, senses: &Senses) {
         self.step(scene, senses);
-        self.apply(&mut scene.objects, senses);
+        self.animate(senses);
+        self.write_body(&mut scene.objects);
     }
 
     pub fn step(&mut self, scene: &Scene, senses: &Senses) {
         self.current_intent = self.kind.think(&self.motion, &self.current_intent, senses);
+
+        match self.current_intent.move_to {
+            Some(goal) => {
+                self.current_intent.move_dir = self.path.steer(self.motion.pos, goal, senses.pathfinder, senses.time);
+                if self.current_intent.look_at.is_none() {
+                    self.current_intent.look_at = self.path.next_waypoint();
+                }
+            }
+            None => self.path.clear(),
+        }
 
         let walk = self.current_intent.move_dir.clamp_length_max(1.0) * self.kind.max_speed();
         self.motion.velocity.x = walk.x;
@@ -148,8 +165,11 @@ impl Creature {
         }
     }
 
-    pub fn apply(&mut self, objects: &mut [Object], senses: &Senses) {
+    pub fn animate(&mut self, senses: &Senses) {
         self.kind.animate(&self.motion, senses, &mut self.pose);
+    }
+
+    pub fn write_body(&mut self, objects: &mut [Object]) {
         self.body.apply(&self.pose, objects);
         self.update_attachments();
     }
@@ -212,6 +232,14 @@ impl Creature {
         // Hitbox
         let hitbox = self.kind.hitbox();
         debug.capsule(self.motion.pos, hitbox.radius, hitbox.height, 0xFF00FF);
+
+        // Path
+        let lift = DVec3::Y * 0.1;
+        let mut prev = self.motion.pos;
+        for &wp in self.path.waypoints() {
+            debug.line(prev + lift, wp + lift, 0x0000FF);
+            prev = wp;
+        }
     }
 }
 

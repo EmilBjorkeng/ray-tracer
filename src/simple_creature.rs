@@ -14,11 +14,13 @@ pub struct SimpleCreature {
     arms_upper: [usize; 2],
     arms_lower: [usize; 2],
     sight_targets: Vec<(usize, DVec3)>,
+    picked_at: f64,
 }
 
 impl SimpleCreature {
     const STRIDE: f64 = 0.6;
-    const STOP_DISTANCE: f64 = 0.1;
+    const ARRIVED: f64 = 0.5;
+    const GIVE_UP_TIME: f64 = 30.0;
 
     const LEG: f64 = 0.45; // length of each leg segment
     const ARM: f64 = 0.28; // length of each arm segment
@@ -31,6 +33,7 @@ impl SimpleCreature {
             arms_upper: [0; 2],
             arms_lower: [0; 2],
             sight_targets: Vec::new(),
+            picked_at: 0.0,
         }
     }
 
@@ -42,16 +45,6 @@ impl SimpleCreature {
             DVec3::new(0.0, -length / 2.0, 0.0),
             DVec3::new(half_width, length / 2.0, half_width),
         );
-    }
-
-    fn walk_to(motion: &Motion, target: DVec3) -> Intent {
-        let mut to_target = target - motion.pos;
-        to_target.y = 0.0;
-        let dist = to_target.length();
-
-        let move_dir = if dist > Self::STOP_DISTANCE { to_target / dist } else { DVec3::ZERO };
-
-        Intent { move_to: Some(target), move_dir, look_at: Some(target) }
     }
 }
 
@@ -84,25 +77,42 @@ impl CreatureKind for SimpleCreature {
         self.sight_targets = vec![
             (self.root, DVec3::new(0.0, -0.35, 0.0)),
             (self.root, DVec3::ZERO),
-            (self.root, DVec3::new(0.0, 0.45, 0.0)),
+            (self.root, DVec3::new(0.15, 0.45, 0.0)),
+            (self.root, DVec3::new(-0.15, 0.45, 0.0)),
             (self.root, DVec3::new(0.0, 0.8, 0.0)),
         ];
 
         plan
     }
 
-    fn think(&mut self, motion: &Motion, current_intent: &Intent, _senses: &Senses) -> Intent {
-        let target = match current_intent.move_to {
-            Some(t) if (t - motion.pos).with_y(0.0).length_squared() >= 0.2 * 0.2 => t,
-            _ => {
+    fn think(&mut self, motion: &Motion, current_intent: &Intent, senses: &Senses) -> Intent {
+        if let Some(t) = senses.command_target {
+            self.picked_at = senses.time;
+            return Intent { move_to: Some(t), move_dir: DVec3::ZERO, look_at: None };
+        }
+
+        let keep = match current_intent.move_to {
+            Some(t) => {
+                (t - motion.pos).with_y(0.0).length_squared() >= Self::ARRIVED * Self::ARRIVED
+                    && senses.time - self.picked_at < Self::GIVE_UP_TIME
+            }
+            None => false,
+        };
+
+        let target = if keep {
+            current_intent.move_to
+        } else {
+            self.picked_at = senses.time;
+            let options = senses.pathfinder.reachable_from(motion.pos);
+            if options.is_empty() {
+                None
+            } else {
                 let mut rng = rand::rng();
-                let x: f64 = rng.random_range(-10.0..10.0);
-                let z: f64 = rng.random_range(-10.0..10.0);
-                DVec3::new(x, 0.0, z)
+                Some(options[rng.random_range(0..options.len())])
             }
         };
 
-        Self::walk_to(motion, target)
+        Intent { move_to: target, move_dir: DVec3::ZERO, look_at: None }
     }
 
     fn animate(&mut self, motion: &Motion, _senses: &Senses, pose: &mut Pose) {

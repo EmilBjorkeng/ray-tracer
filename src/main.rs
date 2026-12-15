@@ -22,6 +22,7 @@ mod sky;
 mod creature;
 mod simple_creature;
 mod debug;
+mod pathfinding;
 
 use crate::render::render;
 use crate::object::Object;
@@ -37,6 +38,7 @@ use crate::creature::{Creature, Senses, CreatureKind};
 use crate::simple_creature::SimpleCreature;
 use crate::debug::DebugDraw;
 use crate::physics::Capsule;
+use crate::pathfinding::Pathfinder;
 
 const RENDER_WIDTH: usize = 320;
 const RENDER_HEIGHT: usize = 180;
@@ -109,6 +111,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(10.0, 4.0, -10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
         Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(-10.0, 4.0, 10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
         Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(10.0, 4.0, 10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(0.0, 1.5, -17.0), DQuat::IDENTITY, DVec3::new(6.0, 1.5, 3.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xD6C4A8)), DVec3::new(0.0, 1.359551, -10.052668), DQuat::from_rotation_x(0.358771), DVec3::new(1.5, 0.15, 4.272002)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(17.0, 1.5, -17.0), DQuat::IDENTITY, DVec3::new(3.0, 1.5, 3.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xA8D0B0)), DVec3::new(10.0, 2.85, -17.5), DQuat::IDENTITY, DVec3::new(4.0, 0.15, 1.5)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xC8B8D8)), DVec3::new(16.5, 1.365836, -11.067082), DQuat::from_rotation_x(0.463648), DVec3::new(1.5, 0.15, 3.354102)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xD8A8A8)), DVec3::new(-17.0, 1.4, 4.0), DQuat::IDENTITY, DVec3::new(3.0, 0.2, 2.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(-16.5, 1.0, 16.0), DQuat::IDENTITY, DVec3::new(2.5, 1.0, 3.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xE0A060)), DVec3::new(-13.37, 0.91, 16.0), DQuat::from_rotation_z(-0.927295), DVec3::new(1.25, 0.15, 1.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xB0B0E0)), DVec3::new(10.5, 0.5, 15.5), DQuat::IDENTITY, DVec3::new(2.5, 0.5, 3.5)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xB0B0E0)), DVec3::new(16.2, 0.5, 15.5), DQuat::IDENTITY, DVec3::new(2.8, 0.5, 3.5)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xD6C4A8)), DVec3::new(6.03638, 0.354479, 15.5), DQuat::from_rotation_z(0.244979), DVec3::new(2.061553, 0.15, 1.5)),
     ];
 
     let directional_light = DirectionalLight {
@@ -127,6 +140,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
     let mut debug = DebugDraw::new();
+    let mut debug_state = 0;
 
     let mut next_id = 0;
     let mut spawn = |kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, pos: DVec3| {
@@ -136,8 +150,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let mut creatures = vec![
-        spawn(Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 2.0, 0.0)),
+        spawn(Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 0.0, 0.0)),
     ];
+
+    let pathfinder = Pathfinder::build(&scene, DVec2::splat(-20.0), DVec2::splat(20.0), &creatures[0].hitbox());
 
     /*let flashlight = OverlayTexture::load_scaled(
         Path::new("assets/textures/flashlight.png"), 0.5, FilterType::Nearest
@@ -182,8 +198,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         let camera = player.camera(half_w, half_h);
 
         if window.is_key_pressed(Key::F3, KeyRepeat::No) {
-            debug.enabled = !debug.enabled;
+            debug.enabled = true;
+            debug_state += 1;
+            if debug_state > 3 {
+                debug_state = 0;
+                debug.enabled = false;
+            }
         }
+
+        let command_target = if window.is_key_pressed(Key::T, KeyRepeat::No) {
+            Some(player.position)
+        } else {
+            None
+        };
 
         // Creatures
         for creature in &mut creatures {
@@ -193,10 +220,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                 sees_player: creature.can_see_player(&player, &scene),
                 time,
                 dt,
+                pathfinder: &pathfinder,
+                command_target,
             };
             creature.update(&mut scene, &senses);
             creature.draw_debug(&mut debug, senses.sees_player);
         }
+        if debug_state == 2 { pathfinder.draw_node_debug(&mut debug); }
+        if debug_state == 3 { pathfinder.draw_edge_debug(&mut debug, player.position, 6.0); }
 
         // Render
         render(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera, &scene);

@@ -21,16 +21,20 @@ pub struct Scene {
 }
 
 impl Scene {
-    pub fn closest_hit(&self, ray: &Ray, t_min: f64, t_max: f64) -> Option<(SurfaceHit, &Object)> {
+    pub fn closest_hit_filtered(&self, ray: &Ray, t_min: f64, t_max: f64, skip: impl Fn(&Object) -> bool) -> Option<(SurfaceHit, &Object)> {
         let mut closest = t_max;
         let mut best = None;
-        for obj in &self.objects {
+        for obj in self.objects.iter().filter(|o| !skip(o)) {
             if let Some(hit) = obj.intersect(ray, t_min, closest) {
                 closest = hit.t;
                 best = Some((hit, obj));
             }
         }
         best
+    }
+
+    pub fn closest_hit(&self, ray: &Ray, t_min: f64, t_max: f64) -> Option<(SurfaceHit, &Object)> {
+        self.closest_hit_filtered(ray, t_min, t_max, |_| false)
     }
 
     pub fn any_hit_filtered(&self, ray: &Ray, t_min: f64, t_max: f64, skip: impl Fn(&Object) -> bool) -> bool {

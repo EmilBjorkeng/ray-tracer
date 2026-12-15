@@ -53,21 +53,35 @@ pub fn capsule_contact(a: DVec3, b: DVec3, obj: &Object) -> (DVec3, DVec3) {
     (s, c)
 }
 
+pub fn capsule_overlap(capsule: &Capsule, position: DVec3, obj: &Object) -> Option<(DVec3, DVec3)> {
+    if !capsule.bounds(position).overlaps(&obj.bounds()) {
+        return None;
+    }
+    let (a, b) = capsule.segment(position);
+    let (s, c) = capsule_contact(a, b, obj);
+    if s.distance_squared(c) < capsule.radius * capsule.radius {
+        Some((s, c))
+    } else {
+        None
+    }
+}
+
 pub fn resolve_collisions(scene: &Scene, capsule: &Capsule, position: &mut DVec3, velocity: &mut DVec3, max_slope_cos: f64, skip: impl Fn(&Object) -> bool) -> bool {
     let mut on_ground = false;
 
     for _ in 0..4 {
         let mut pushed = false;
         for obj in &scene.objects {
-            if skip(obj) || !capsule.bounds(*position).overlaps(&obj.bounds()) {
+            if skip(obj) {
                 continue;
             }
-            let (a, b) = capsule.segment(*position);
-            let (s, c) = capsule_contact(a, b, obj);
+            let Some((s, c)) = capsule_overlap(capsule, *position, obj) else {
+                continue;
+            };
 
             let offset = s - c;
             let dist = offset.length();
-            if dist < capsule.radius && dist > 1e-9 {
+            if dist > 1e-9 {
                 let normal = offset / dist;
                 *position += normal * (capsule.radius - dist);
                 let into = velocity.dot(normal);
