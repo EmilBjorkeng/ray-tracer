@@ -1,15 +1,13 @@
-use glam::{DQuat, DVec3};
+use glam::DVec3;
 use std::f64::consts::{PI, TAU};
 
-use crate::geometry::Geometry;
-use crate::material::Material;
 use crate::object::Object;
 use crate::scene::{Scene, View};
 use crate::debug::DebugDraw;
 use crate::player::Player;
 use crate::physics::{self, Capsule, GRAVITY, MAX_SLOPE_COS, MAX_SUBSTEPS};
-
 use crate::pathfinding::{PathFollower, Pathfinder};
+use crate::body::{BodyPlan, Skeleton, Pose};
 
 #[allow(dead_code)]
 pub struct Senses<'a> {
@@ -52,7 +50,7 @@ pub trait CreatureKind: Send {
 pub struct Creature {
     pub id: u32,
     kind: Box<dyn CreatureKind>,
-    body: Body,
+    skeleton: Skeleton,
     pose: Pose,
     pub motion: Motion,
     pub current_intent: Intent,
@@ -66,14 +64,14 @@ impl Creature {
 
     pub fn new(id: u32, mut kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, pos: DVec3) -> Self {
         let plan = kind.build();
-        let mut body = Body::spawn(plan, objects, id);
-        let mut pose = Pose::rest(body.bone_count());
+        let mut skeleton = Skeleton::spawn(plan, objects, id);
+        let mut pose = Pose::rest(skeleton.bone_count());
 
         pose.root_pos = pos;
-        body.apply(&pose, objects);
+        skeleton.apply(&pose, objects);
 
         let mut creature = Creature {
-            id, kind, body, pose,
+            id, kind, skeleton, pose,
             motion: Motion {
                 pos,
                 velocity: DVec3::ZERO,
@@ -169,7 +167,7 @@ impl Creature {
     }
 
     pub fn write_body(&mut self, objects: &mut [Object]) {
-        self.body.apply(&self.pose, objects);
+        self.skeleton.apply(&self.pose, objects);
         self.update_attachments();
     }
 
@@ -188,12 +186,12 @@ impl Creature {
 
     fn update_attachments(&mut self) {
         let (bone, offset) = self.kind.eye();
-        let (pos, rot) = self.body.joint_transform(bone);
+        let (pos, rot) = self.skeleton.joint_transform(bone);
         self.eye_position = pos + rot * offset;
 
         self.sight_targets.clear();
         for &(bone, offset) in self.kind.sight_targets() {
-            let (pos, rot) = self.body.joint_transform(bone);
+            let (pos, rot) = self.skeleton.joint_transform(bone);
             self.sight_targets.push(pos + rot * offset);
         }
     }
@@ -210,7 +208,7 @@ impl Creature {
     }
 
     pub fn draw_debug(&self, debug: &mut DebugDraw, sees_player: bool) {
-        self.body.draw_debug(debug);
+        self.skeleton.draw_debug(debug);
 
         // Eye and view direction (red while it sees the player)
         let colour = if sees_player { 0xFF0000 } else { 0x00FF00 };
@@ -237,124 +235,6 @@ impl Creature {
         for &wp in self.path.waypoints() {
             debug.line(prev, wp, 0x0000FF);
             prev = wp;
-        }
-    }
-}
-
-pub struct Bone {
-    pub parent: Option<usize>,
-    pub offset: DVec3,
-}
-
-pub struct Part {
-    pub bone: usize,
-    pub geometry: Geometry,
-    pub material: Material,
-    pub offset: DVec3,
-    pub scale: DVec3,
-}
-
-#[derive(Default)]
-pub struct BodyPlan {
-    pub bones: Vec<Bone>,
-    pub parts: Vec<Part>,
-}
-
-impl BodyPlan {
-    pub fn bone(&mut self, parent: Option<usize>, offset: DVec3) -> usize {
-        if let Some(p) = parent {
-            assert!(p < self.bones.len(), "parent bone must be added before its children");
-        }
-        self.bones.push(Bone { parent, offset });
-        self.bones.len() - 1
-    }
-
-    pub fn part(&mut self, bone: usize, geometry: Geometry, material: Material, offset: DVec3, scale: DVec3) {
-        self.parts.push(Part { bone, geometry, material, offset, scale });
-    }
-}
-
-pub struct Pose {
-    pub root_pos: DVec3,
-    pub root_rot: DQuat,
-    pub bones: Vec<DQuat>,
-}
-
-impl Pose {
-    pub fn rest(bone_count: usize) -> Self {
-        Pose {
-            root_pos: DVec3::ZERO,
-            root_rot: DQuat::IDENTITY,
-            bones: vec![DQuat::IDENTITY; bone_count],
-        }
-    }
-}
-
-pub struct Body {
-    plan: BodyPlan,
-    objects: Vec<usize>,
-    world: Vec<(DVec3, DQuat)>,
-}
-
-impl Body {
-    pub fn spawn(plan: BodyPlan, objects: &mut Vec<Object>, owner: u32) -> Self {
-        let indices = plan
-            .parts
-            .iter()
-            .map(|part| {
-                let mut obj = Object::new(
-                    part.geometry.clone(),
-                    part.material.clone(),
-                    DVec3::ZERO,
-                    DQuat::IDENTITY,
-                    part.scale,
-                );
-                obj.owner = Some(owner);
-                objects.push(obj);
-                objects.len() - 1
-            })
-            .collect();
-
-        let bone_count = plan.bones.len();
-        Body {
-            plan,
-            objects: indices,
-            world: vec![(DVec3::ZERO, DQuat::IDENTITY); bone_count],
-        }
-    }
-
-    pub fn bone_count(&self) -> usize {
-        self.plan.bones.len()
-    }
-
-    pub fn apply(&mut self, pose: &Pose, objects: &mut [Object]) {
-        for (i, bone) in self.plan.bones.iter().enumerate() {
-            let (parent_pos, parent_rot) = match bone.parent {
-                Some(p) => self.world[p],
-                None => (pose.root_pos, pose.root_rot),
-            };
-            let pos = parent_pos + parent_rot * bone.offset;
-            let rot = parent_rot * pose.bones[i];
-            self.world[i] = (pos, rot);
-        }
-
-        for (part, &index) in self.plan.parts.iter().zip(&self.objects) {
-            let (pos, rot) = self.world[part.bone];
-            objects[index].set_transform(pos + rot * part.offset, rot, part.scale);
-        }
-    }
-
-    pub fn joint_transform(&self, bone: usize) -> (DVec3, DQuat) {
-        self.world[bone]
-    }
-
-    pub fn draw_debug(&self, debug: &mut DebugDraw) {
-        for (i, bone) in self.plan.bones.iter().enumerate() {
-            let pos = self.world[i].0;
-            debug.point(pos, 0xFFFF00);
-            if let Some(parent) = bone.parent {
-                debug.line(self.world[parent].0, pos, 0xFFFF00);
-            }
         }
     }
 }

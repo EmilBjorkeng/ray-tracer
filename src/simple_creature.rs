@@ -2,7 +2,8 @@ use glam::{DQuat, DVec3};
 use std::f64::consts::{PI};
 use rand::RngExt;
 
-use crate::creature::{BodyPlan, CreatureKind, Intent, Motion, Pose, Senses};
+use crate::creature::{CreatureKind, Intent, Motion, Senses};
+use crate::body::{BodyPlan, Pose};
 use crate::geometry::Geometry;
 use crate::material::{Material, hex};
 use crate::physics::Capsule;

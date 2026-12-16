@@ -23,6 +23,7 @@ mod creature;
 mod simple_creature;
 mod debug;
 mod pathfinding;
+mod body;
 
 use crate::render::render;
 use crate::object::Object;
