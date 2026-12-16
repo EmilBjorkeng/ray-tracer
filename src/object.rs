@@ -3,6 +3,7 @@ use glam::{DAffine3, DQuat, DVec3};
 use crate::geometry::{Aabb, Geometry, SurfaceHit};
 use crate::material::Material;
 use crate::ray::Ray;
+use crate::entity::EntityId;
 
 #[derive(Debug, Clone)]
 pub struct Object {
@@ -17,7 +18,7 @@ pub struct Object {
     to_local: DAffine3,
     bounds: Aabb,
 
-    pub owner: Option<u32>,
+    pub owner: Option<EntityId>,
 }
 
 #[allow(dead_code)]

@@ -7,7 +7,8 @@ use crate::debug::DebugDraw;
 use crate::player::Player;
 use crate::physics::{self, Capsule, GRAVITY, MAX_SLOPE_COS, MAX_SUBSTEPS};
 use crate::pathfinding::{PathFollower, Pathfinder};
-use crate::body::{BodyPlan, Skeleton, Pose};
+use crate::body::{Body, BodyPlan, Pose};
+use crate::entity::EntityId;
 
 #[allow(dead_code)]
 pub struct Senses<'a> {
@@ -34,44 +35,35 @@ pub struct Motion {
     pub distance: f64,
 }
 
-pub trait CreatureKind: Send {
+pub trait CreatureKind {
     fn build(&mut self) -> BodyPlan;
-    fn think(&mut self,  motion: &Motion, current_intent: &Intent, senses: &Senses) -> Intent;
+    fn think(&mut self, motion: &Motion, current_intent: &Intent, senses: &Senses) -> Intent;
     fn animate(&mut self, motion: &Motion, senses: &Senses, pose: &mut Pose);
 
     fn hitbox(&self) -> Capsule;
-    fn eye(&self) -> (usize, DVec3);
-    fn sight_targets(&self) -> &[(usize, DVec3)];
     fn max_speed(&self) -> f64;
     fn view_range(&self) -> f64;
     fn fov(&self) -> f64;
 }
 
 pub struct Creature {
-    pub id: u32,
+    pub id: EntityId,
     kind: Box<dyn CreatureKind>,
-    skeleton: Skeleton,
-    pose: Pose,
+    body: Body,
     pub motion: Motion,
     pub current_intent: Intent,
-    eye_position: DVec3,
-    sight_targets: Vec<DVec3>,
     path: PathFollower,
 }
 
 impl Creature {
     const TURN_SHARPNESS: f64 = 10.0;
 
-    pub fn new(id: u32, mut kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, pos: DVec3) -> Self {
+    pub fn new(id: EntityId, mut kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, pos: DVec3) -> Self {
         let plan = kind.build();
-        let mut skeleton = Skeleton::spawn(plan, objects, id);
-        let mut pose = Pose::rest(skeleton.bone_count());
+        let body = Body::new(id, plan, objects, pos);
 
-        pose.root_pos = pos;
-        skeleton.apply(&pose, objects);
-
-        let mut creature = Creature {
-            id, kind, skeleton, pose,
+        Creature {
+            id, kind, body,
             motion: Motion {
                 pos,
                 velocity: DVec3::ZERO,
@@ -85,19 +77,14 @@ impl Creature {
                 move_dir: DVec3::ZERO,
                 look_at: None
             },
-            eye_position: pos,
-            sight_targets: Vec::new(),
             path: PathFollower::default(),
-        };
-        creature.update_attachments();
-
-        creature
+        }
     }
 
     pub fn update(&mut self, scene: &mut Scene, senses: &Senses) {
         self.step(scene, senses);
         self.animate(senses);
-        self.write_body(&mut scene.objects);
+        self.body.write(&mut scene.objects);
     }
 
     pub fn step(&mut self, scene: &Scene, senses: &Senses) {
@@ -163,12 +150,7 @@ impl Creature {
     }
 
     pub fn animate(&mut self, senses: &Senses) {
-        self.kind.animate(&self.motion, senses, &mut self.pose);
-    }
-
-    pub fn write_body(&mut self, objects: &mut [Object]) {
-        self.skeleton.apply(&self.pose, objects);
-        self.update_attachments();
+        self.kind.animate(&self.motion, senses, &mut self.body.pose);
     }
 
     pub fn hitbox(&self) -> Capsule {
@@ -177,53 +159,40 @@ impl Creature {
 
     #[allow(dead_code)]
     pub fn eye_position(&self) -> DVec3 {
-        self.eye_position
+        self.body.eye_position()
     }
 
     pub fn sight_targets(&self) -> &[DVec3] {
-        &self.sight_targets
+        self.body.sight_targets()
     }
 
-    fn update_attachments(&mut self) {
-        let (bone, offset) = self.kind.eye();
-        let (pos, rot) = self.skeleton.joint_transform(bone);
-        self.eye_position = pos + rot * offset;
-
-        self.sight_targets.clear();
-        for &(bone, offset) in self.kind.sight_targets() {
-            let (pos, rot) = self.skeleton.joint_transform(bone);
-            self.sight_targets.push(pos + rot * offset);
-        }
+    fn forward(&self) -> DVec3 {
+        DVec3::new(self.motion.yaw.sin(), 0.0, self.motion.yaw.cos())
     }
 
     pub fn can_see_player(&self, player: &Player, scene: &Scene) -> bool {
-        let targets = player.sight_targets.iter().map(|&offset| player.position + offset);
         let view = View {
-            eye: self.eye_position,
-            forward: DVec3::new(self.motion.yaw.sin(), 0.0, self.motion.yaw.cos()),
+            eye: self.body.eye_position(),
+            forward: self.forward(),
             fov: self.kind.fov(),
             max_range: self.kind.view_range(),
         };
+        let targets = player.sight_targets().iter().map(|&offset| player.position + offset);
         scene.any_visible(&view, targets, |obj| obj.owner == Some(self.id))
     }
 
     pub fn draw_debug(&self, debug: &mut DebugDraw, sees_player: bool) {
-        self.skeleton.draw_debug(debug);
+        self.body.draw_debug(debug);
 
         // Eye and view direction (red while it sees the player)
         let colour = if sees_player { 0xFF0000 } else { 0x00FF00 };
-        let forward = DVec3::new(self.motion.yaw.sin(), 0.0, self.motion.yaw.cos());
-        debug.point(self.eye_position, colour);
-        debug.line(self.eye_position, self.eye_position + forward * 2.0, colour);
+        let eye = self.body.eye_position();
+        debug.point(eye, colour);
+        debug.line(eye, eye + self.forward() * 2.0, colour);
 
         // Target
-        if let Some(target ) = self.current_intent.target {
+        if let Some(target) = self.current_intent.target {
             debug.point(target, 0xFF0000);
-        }
-
-        // Sight targets
-        for &target in &self.sight_targets {
-            debug.point(target, 0x00FFFF);
         }
 
         // Hitbox

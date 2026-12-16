@@ -9,6 +9,7 @@ use crate::physics::{
     MAX_SUBSTEPS,
 };
 use crate::scene::{Scene, View};
+use crate::entity::EntityId;
 
 pub struct Player {
     pub position: DVec3,
@@ -141,7 +142,11 @@ impl Player {
         }
     }
 
-    pub fn can_see(&self, targets: &[DVec3], owner: u32, scene: &Scene, fov: f64) -> bool {
+    pub fn sight_targets(&self) -> &[DVec3] {
+        &self.sight_targets
+    }
+
+    pub fn can_see(&self, targets: &[DVec3], owner: EntityId, scene: &Scene, fov: f64) -> bool {
         let view = View {
             eye: self.eye(),
             forward: self.forward(),

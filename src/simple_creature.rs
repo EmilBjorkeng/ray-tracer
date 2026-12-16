@@ -14,7 +14,6 @@ pub struct SimpleCreature {
     legs_lower: [usize; 2],
     arms_upper: [usize; 2],
     arms_lower: [usize; 2],
-    sight_targets: Vec<(usize, DVec3)>,
     picked_at: f64,
 }
 
@@ -33,7 +32,6 @@ impl SimpleCreature {
             legs_lower: [0; 2],
             arms_upper: [0; 2],
             arms_lower: [0; 2],
-            sight_targets: Vec::new(),
             picked_at: 0.0,
         }
     }
@@ -75,7 +73,8 @@ impl CreatureKind for SimpleCreature {
             Self::limb(&mut plan, self.arms_lower[i], &dark, Self::ARM, 0.045);
         }
 
-        self.sight_targets = vec![
+        plan.eye = (self.root, DVec3::new(0.0, 0.78, 0.13));
+        plan.sight_targets = vec![
             (self.root, DVec3::new(0.0, -0.35, 0.0)),
             (self.root, DVec3::ZERO),
             (self.root, DVec3::new(0.15, 0.45, 0.0)),
@@ -132,14 +131,6 @@ impl CreatureKind for SimpleCreature {
 
     fn hitbox(&self) -> Capsule {
         Capsule { radius: 0.25, height: 1.8 }
-    }
-
-    fn eye(&self) -> (usize, DVec3) {
-        (self.root, DVec3::new(0.0, 0.78, 0.13))
-    }
-
-    fn sight_targets(&self) -> &[(usize, DVec3)] {
-        &self.sight_targets
     }
 
     fn max_speed(&self) -> f64 {

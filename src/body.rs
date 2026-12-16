@@ -4,6 +4,72 @@ use crate::geometry::Geometry;
 use crate::material::Material;
 use crate::object::Object;
 use crate::debug::DebugDraw;
+use crate::entity::EntityId;
+
+pub struct Body {
+    skeleton: Skeleton,
+    pub pose: Pose,
+    eye: (usize, DVec3),
+    sight_offsets: Vec<(usize, DVec3)>,
+    eye_position: DVec3,
+    sight_targets: Vec<DVec3>,
+}
+
+impl Body {
+    pub fn new(owner: EntityId, mut plan: BodyPlan, objects: &mut Vec<Object>, pos: DVec3) -> Self {
+        let eye = plan.eye;
+        let sight_offsets = std::mem::take(&mut plan.sight_targets);
+
+        let mut skeleton = Skeleton::spawn(plan, objects, owner);
+        let mut pose = Pose::rest(skeleton.bone_count());
+        pose.root_pos = pos;
+        skeleton.apply(&pose, objects);
+
+        let mut body = Body {
+            skeleton, pose, eye, sight_offsets,
+            eye_position: pos,
+            sight_targets: Vec::new(),
+        };
+        body.update_attachments();
+        body
+    }
+
+    pub fn write(&mut self, objects: &mut [Object]) {
+        self.skeleton.apply(&self.pose, objects);
+        self.update_attachments();
+    }
+
+    #[allow(dead_code)]
+    pub fn eye_position(&self) -> DVec3 {
+        self.eye_position
+    }
+
+    pub fn sight_targets(&self) -> &[DVec3] {
+        &self.sight_targets
+    }
+
+    fn update_attachments(&mut self) {
+        let (bone, offset) = self.eye;
+        let (pos, rot) = self.skeleton.joint_transform(bone);
+        self.eye_position = pos + rot * offset;
+
+        self.sight_targets.clear();
+        for &(bone, offset) in &self.sight_offsets {
+            let (pos, rot) = self.skeleton.joint_transform(bone);
+            self.sight_targets.push(pos + rot * offset);
+        }
+    }
+
+    pub fn draw_debug(&self, debug: &mut DebugDraw) {
+        self.skeleton.draw_debug(debug);
+
+        // Sight targets
+        for &target in &self.sight_targets {
+            debug.point(target, 0x00FFFF);
+        }
+    }
+
+}
 
 pub struct Bone {
     pub parent: Option<usize>,
@@ -22,6 +88,8 @@ pub struct Part {
 pub struct BodyPlan {
     pub bones: Vec<Bone>,
     pub parts: Vec<Part>,
+    pub eye: (usize, DVec3),
+    pub sight_targets: Vec<(usize, DVec3)>,
 }
 
 impl BodyPlan {
@@ -61,7 +129,7 @@ pub struct Skeleton {
 }
 
 impl Skeleton {
-    pub fn spawn(plan: BodyPlan, objects: &mut Vec<Object>, owner: u32) -> Self {
+    pub fn spawn(plan: BodyPlan, objects: &mut Vec<Object>, owner: EntityId) -> Self {
         let indices = plan
             .parts
             .iter()

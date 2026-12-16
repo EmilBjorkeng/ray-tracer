@@ -1,3 +1,4 @@
+use entity::EntityIdManager;
 use glam::{DQuat, DVec2, DVec3, IVec2};
 use minifb::{Key, Scale, Window, WindowOptions, KeyRepeat};
 use std::time::Instant;
@@ -24,6 +25,7 @@ mod simple_creature;
 mod debug;
 mod pathfinding;
 mod body;
+mod entity;
 
 use crate::render::render;
 use crate::object::Object;
@@ -35,7 +37,7 @@ use crate::scene::Scene;
 use crate::overlay::{Overlay, Anchor, TextStyle, OverlayTexture};
 use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
-use crate::creature::{Creature, Senses, CreatureKind};
+use crate::creature::{Creature, Senses};
 use crate::simple_creature::SimpleCreature;
 use crate::debug::DebugDraw;
 use crate::physics::Capsule;
@@ -140,18 +142,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     ];
 
     let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
+    let mut entity_id_manager = EntityIdManager::new();
+
     let mut debug = DebugDraw::new();
     let mut debug_state = 0;
 
-    let mut next_id = 0;
-    let mut spawn = |kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, pos: DVec3| {
-        let creature = Creature::new(next_id, kind, objects, pos);
-        next_id += 1;
-        creature
-    };
-
     let mut creatures = vec![
-        spawn(Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 0.0, 0.0)),
+        Creature::new(entity_id_manager.next(), Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 0.0, 0.0)),
     ];
 
     let pathfinder = Pathfinder::build(&scene, DVec2::splat(-20.0), DVec2::splat(20.0), &creatures[0].hitbox());
