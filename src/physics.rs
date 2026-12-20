@@ -67,6 +67,23 @@ pub fn capsule_overlap(capsule: &Capsule, position: DVec3, obj: &Object) -> Opti
     }
 }
 
+fn resolve_contact(position: &mut DVec3, velocity: &mut DVec3, normal: DVec3, depth: f64, max_slope_cos: f64) -> bool {
+    if normal.y > max_slope_cos {
+        position.y += depth / normal.y;
+        if velocity.y < 0.0 {
+            velocity.y = 0.0;
+        }
+        true
+    } else {
+        *position += normal * depth;
+        let into = velocity.dot(normal);
+        if into < 0.0 {
+            *velocity -= normal * into;
+        }
+        false
+    }
+}
+
 pub fn resolve_collisions(scene: &Scene, capsule: &Capsule, position: &mut DVec3, velocity: &mut DVec3, max_slope_cos: f64, skip: impl Fn(&Object) -> bool) -> bool {
     let mut on_ground = false;
 
@@ -84,12 +101,7 @@ pub fn resolve_collisions(scene: &Scene, capsule: &Capsule, position: &mut DVec3
             let dist = offset.length();
             if dist > 1e-9 {
                 let normal = offset / dist;
-                *position += normal * (capsule.radius - dist);
-                let into = velocity.dot(normal);
-                if into < 0.0 {
-                    *velocity -= normal * into;
-                }
-                if normal.y > max_slope_cos {
+                if resolve_contact(position, velocity, normal, capsule.radius - dist, max_slope_cos) {
                     on_ground = true;
                 }
                 pushed = true;
@@ -101,6 +113,29 @@ pub fn resolve_collisions(scene: &Scene, capsule: &Capsule, position: &mut DVec3
     }
 
     on_ground
+}
+
+pub fn push_out_of_capsule(
+    a_pos: &mut DVec3,
+    a_vel: &mut DVec3,
+    a: &Capsule,
+    b_pos: DVec3,
+    b: &Capsule,
+    max_slope_cos: f64,
+) -> bool {
+    let (a0, a1) = a.segment(*a_pos);
+    let (b0, b1) = b.segment(b_pos);
+    let (pa, pb) = closest_points_segments(a0, a1, b0, b1);
+
+    let offset = pa - pb;
+    let dist = offset.length();
+    let min_dist = a.radius + b.radius;
+    if dist >= min_dist {
+        return false;
+    }
+
+    let normal = if dist > 1e-9 { offset / dist } else { DVec3::X };
+    resolve_contact(a_pos, a_vel, normal, min_dist - dist, max_slope_cos)
 }
 
 pub fn closest_points_segments(p1: DVec3, q1: DVec3, p2: DVec3, q2: DVec3) -> (DVec3, DVec3) {
@@ -146,34 +181,4 @@ pub fn closest_points_segments(p1: DVec3, q1: DVec3, p2: DVec3, q2: DVec3) -> (D
     }
 
     (p1 + d1 * s, p2 + d2 * t)
-}
-
-pub fn push_out_of_capsule(
-    a_pos: &mut DVec3,
-    a_vel: &mut DVec3,
-    a: &Capsule,
-    b_pos: DVec3,
-    b: &Capsule,
-    max_slope_cos: f64,
-) -> bool {
-    let (a0, a1) = a.segment(*a_pos);
-    let (b0, b1) = b.segment(b_pos);
-    let (pa, pb) = closest_points_segments(a0, a1, b0, b1);
-
-    let offset = pa - pb;
-    let dist = offset.length();
-    let min_dist = a.radius + b.radius;
-    if dist >= min_dist {
-        return false;
-    }
-
-    let normal = if dist > 1e-9 { offset / dist } else { DVec3::X };
-
-    *a_pos += normal * (min_dist - dist);
-    let into = a_vel.dot(normal);
-    if into < 0.0 {
-        *a_vel -= normal * into;
-    }
-
-    normal.y > max_slope_cos
 }
