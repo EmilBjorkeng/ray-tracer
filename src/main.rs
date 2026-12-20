@@ -102,8 +102,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let half_w = half_h * RENDER_WIDTH as f64 / RENDER_HEIGHT as f64;
     let player_view_fov = 2.0 * (half_w * VIEW_MARGIN).atan();
 
-    let mut player = Player::new(DVec3::new(0.0, 0.0, 5.0), 0.0, 0.0);
-
     let objects = vec![
         Object::new(Geometry::Plane, Material::checker(hex(0xE7E7E7), hex(0x959595), 30), DVec3::ZERO, DQuat::IDENTITY, DVec3::splat(20.0)),
         Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(0.0, 5.0, -20.0), DQuat::from_rotation_x(FRAC_PI_2), DVec3::new(20.0, 1.0, 5.0)),
@@ -146,6 +144,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut debug = DebugDraw::new();
     let mut debug_state = 0;
+
+    let mut player = Player::new(
+        entity_id_manager.next(),
+        DVec3::new(0.0, 0.0, 5.0),
+        0.0, 0.0
+    );
 
     let mut creatures = vec![
         Creature::new(entity_id_manager.next(), Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 0.0, 0.0)),

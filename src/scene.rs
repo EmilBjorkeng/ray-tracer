@@ -1,6 +1,6 @@
 use glam::DVec3;
 
-use crate::object::Object;
+use crate::object::{Object, Visibility};
 use crate::light::{DirectionalLight, Light};
 use crate::ray::Ray;
 use crate::geometry::SurfaceHit;
@@ -33,8 +33,8 @@ impl Scene {
         best
     }
 
-    pub fn closest_hit(&self, ray: &Ray, t_min: f64, t_max: f64) -> Option<(SurfaceHit, &Object)> {
-        self.closest_hit_filtered(ray, t_min, t_max, |_| false)
+    pub fn closest_hit(&self, ray: &Ray, t_min: f64, t_max: f64, mask: Visibility) -> Option<(SurfaceHit, &Object)> {
+        self.closest_hit_filtered(ray, t_min, t_max, |obj| !obj.visibility.intersects(mask))
     }
 
     pub fn any_hit_filtered(&self, ray: &Ray, t_min: f64, t_max: f64, skip: impl Fn(&Object) -> bool) -> bool {
@@ -44,8 +44,8 @@ impl Scene {
             .any(|obj| obj.intersect(ray, t_min, t_max).is_some())
     }
 
-    pub fn any_hit(&self, ray: &Ray, t_min: f64, t_max: f64) -> bool {
-        self.any_hit_filtered(ray, t_min, t_max, |_| false)
+    pub fn any_hit(&self, ray: &Ray, t_min: f64, t_max: f64, mask: Visibility) -> bool {
+        self.any_hit_filtered(ray, t_min, t_max, |obj| !obj.visibility.intersects(mask))
     }
 
     pub fn light_contribution(&self, p: DVec3, n: DVec3, l: DVec3, max_t: f64, radiance: DVec3) -> DVec3 {
@@ -54,7 +54,7 @@ impl Scene {
             return DVec3::ZERO;
         }
         let shadow_ray = Ray { origin: p + n * EPS, direction: l };
-        if self.any_hit(&shadow_ray, EPS, max_t) {
+        if self.any_hit(&shadow_ray, EPS, max_t, Visibility::SHADOW) {
             DVec3::ZERO
         } else {
             diffuse * radiance

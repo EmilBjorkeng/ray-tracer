@@ -5,6 +5,7 @@ use crate::ray::Ray;
 use crate::scene::{Scene, EPS};
 use crate::material::linear_to_srgb;
 use crate::sky::{sky, ambient};
+use crate::object::Visibility;
 
 const MAX_DEPTH: u32 = 16;
 
@@ -29,12 +30,12 @@ fn schlick(cos_theta: f64, f0: DVec3, f90: f64) -> DVec3 {
     f0 + (DVec3::splat(f90) - f0) * (1.0 - cos_theta).powi(5)
 }
 
-fn trace_ray(scene: &Scene, ray: &Ray, depth: u32) -> DVec3 {
+fn trace_ray(scene: &Scene, ray: &Ray, mask: Visibility, depth: u32) -> DVec3 {
     if depth == 0 {
         return DVec3::ZERO;
     }
 
-    let Some((hit, obj)) = scene.closest_hit(ray, EPS, f64::INFINITY) else {
+    let Some((hit, obj)) = scene.closest_hit(ray, EPS, f64::INFINITY, mask) else {
         return sky(ray.direction, scene.directional_light.as_ref());
     };
 
@@ -85,7 +86,7 @@ fn trace_ray(scene: &Scene, ray: &Ray, depth: u32) -> DVec3 {
     let f = schlick(cos_theta, f0, f90);
 
     let r = reflect(d, n);
-    let reflected = trace_ray(scene, &Ray { origin: p, direction: r }, depth - 1);
+    let reflected = trace_ray(scene, &Ray { origin: p, direction: r }, Visibility::REFLECTION, depth - 1);
 
     (DVec3::ONE - f) * diffuse + f * reflected
 }
@@ -102,7 +103,8 @@ pub fn render(buffer: &mut [u32], width: usize, height: usize, camera: &Camera, 
                 let dir_cam = DVec3::new(u, v, -1.0);
                 let dir = camera.cam_to_world.transform_vector3(dir_cam).normalize();
 
-                *pixel = to_u32(trace_ray(scene, &Ray { origin: camera.pos, direction: dir }, MAX_DEPTH));
+                let ray = Ray { origin: camera.pos, direction: dir };
+                *pixel = to_u32(trace_ray(scene, &ray, Visibility::DIRECT, MAX_DEPTH));
             }
         });
 }

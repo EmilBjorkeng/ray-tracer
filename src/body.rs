@@ -2,7 +2,7 @@ use glam::{DQuat, DVec3};
 
 use crate::geometry::Geometry;
 use crate::material::Material;
-use crate::object::Object;
+use crate::object::{Object, Visibility};
 use crate::debug::DebugDraw;
 use crate::entity::EntityId;
 
@@ -82,6 +82,7 @@ pub struct Part {
     pub material: Material,
     pub offset: DVec3,
     pub scale: DVec3,
+    pub visibility: Visibility,
 }
 
 #[derive(Default)]
@@ -101,8 +102,9 @@ impl BodyPlan {
         self.bones.len() - 1
     }
 
-    pub fn part(&mut self, bone: usize, geometry: Geometry, material: Material, offset: DVec3, scale: DVec3) {
-        self.parts.push(Part { bone, geometry, material, offset, scale });
+    pub fn part(&mut self, bone: usize, geometry: Geometry, material: Material, offset: DVec3, scale: DVec3) -> usize {
+        self.parts.push(Part { bone, geometry, material, offset, scale, visibility: Visibility::all() });
+        self.parts.len() - 1
     }
 }
 
@@ -142,6 +144,7 @@ impl Skeleton {
                     part.scale,
                 );
                 obj.owner = Some(owner);
+                obj.visibility = part.visibility;
                 objects.push(obj);
                 objects.len() - 1
             })

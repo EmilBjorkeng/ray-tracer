@@ -12,29 +12,13 @@ use crate::scene::{Scene, View};
 use crate::entity::EntityId;
 
 pub struct Player {
+    pub id: EntityId,
     pub position: DVec3,
     pub velocity: DVec3,
     pub yaw: f64,
     pub pitch: f64,
     on_ground: bool,
     pub sight_targets: Vec<DVec3>,
-}
-
-impl Default for Player {
-    fn default() -> Self {
-        Player {
-            position: DVec3::ZERO,
-            velocity: DVec3::ZERO,
-            yaw: 0.0,
-            pitch: 0.0,
-            on_ground: false,
-            sight_targets: vec![
-                DVec3::new(0.0, 0.2, 0.0),
-                DVec3::new(0.0, 0.9, 0.0),
-                DVec3::new(0.0, 1.6, 0.0),
-            ],
-        }
-    }
 }
 
 impl Player {
@@ -47,12 +31,17 @@ impl Player {
     const TERMINAL_SPEED: f64 = 50.0;
     const DRAG: f64 = GRAVITY / (Self::TERMINAL_SPEED * Self::TERMINAL_SPEED);
 
-    pub fn new(position: DVec3, yaw: f64, pitch: f64) -> Self {
+    pub fn new(id: EntityId, position: DVec3, yaw: f64, pitch: f64) -> Self {
         Player {
-            position,
-            yaw,
-            pitch,
-            ..Default::default()
+            id, position,
+            velocity: DVec3::ZERO,
+            yaw, pitch,
+            on_ground: false,
+            sight_targets: vec![
+                DVec3::new(0.0, 0.2, 0.0),
+                DVec3::new(0.0, 0.9, 0.0),
+                DVec3::new(0.0, 1.6, 0.0),
+            ],
         }
     }
 
@@ -153,6 +142,10 @@ impl Player {
             fov,
             max_range: f64::INFINITY,
         };
-        scene.any_visible(&view, targets.iter().copied(), |obj| obj.owner == Some(owner))
+        scene.any_visible(
+            &view,
+            targets.iter().copied(),
+            |obj| obj.owner == Some(owner) || obj.owner == Some(self.id),
+        )
     }
 }

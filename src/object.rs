@@ -5,6 +5,15 @@ use crate::material::Material;
 use crate::ray::Ray;
 use crate::entity::EntityId;
 
+bitflags::bitflags! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Visibility: u8 {
+        const DIRECT     = 1 << 0; // Seen by primary rays
+        const REFLECTION = 1 << 1; // Seen in reflections
+        const SHADOW     = 1 << 2; // Blocks shadow rays (casts shadows)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Object {
     position: DVec3,
@@ -13,6 +22,7 @@ pub struct Object {
 
     pub geometry: Geometry,
     pub material: Material,
+    pub visibility: Visibility,
 
     to_world: DAffine3,
     to_local: DAffine3,
@@ -28,6 +38,7 @@ impl Object {
 
         let mut obj = Object {
             position, rotation, scale, geometry, material,
+            visibility: Visibility::all(),
             to_world: DAffine3::IDENTITY,
             to_local: DAffine3::IDENTITY,
             bounds: Aabb { min: DVec3::ZERO, max: DVec3::ZERO },

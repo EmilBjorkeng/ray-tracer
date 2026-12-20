@@ -122,7 +122,7 @@ impl Creature {
                 &mut self.motion.pos,
                 &mut self.motion.velocity,
                 MAX_SLOPE_COS,
-                |obj| obj.owner == Some(self.id),
+                |obj| obj.owner.is_some(),
             );
             if grounded {
                 self.motion.on_ground = true;
@@ -177,8 +177,11 @@ impl Creature {
             fov: self.kind.fov(),
             max_range: self.kind.view_range(),
         };
-        let targets = player.sight_targets().iter().map(|&offset| player.position + offset);
-        scene.any_visible(&view, targets, |obj| obj.owner == Some(self.id))
+        scene.any_visible(
+            &view,
+            player.sight_targets().iter().map(|&offset| player.position + offset),
+            |obj| obj.owner == Some(self.id) || obj.owner == Some(player.id),
+        )
     }
 
     pub fn draw_debug(&self, debug: &mut DebugDraw, sees_player: bool) {
