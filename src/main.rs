@@ -257,15 +257,17 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         upscale(&render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &mut overlay_buffer, RENDER_TO_OVERLAY);
 
-        let info = format!(
-            "pos {:+.1} {:+.1} {:+.1}\nvel {:+.1} {:+.1} {:+.1}\nground {}",
-            player.position.x, player.position.y, player.position.z,
-            player.velocity.x, player.velocity.y, player.velocity.z,
-            player.on_ground()
-        );
+        if debug_state != DebugMode::Off {
+            let info = format!(
+                "pos {:+.1} {:+.1} {:+.1}\nvel {:+.1} {:+.1} {:+.1}\nground {}",
+                player.position.x, player.position.y, player.position.z,
+                player.velocity.x, player.velocity.y, player.velocity.z,
+                player.on_ground()
+            );
 
-        overlay.text(Anchor::TopLeft, IVec2 {x: 10, y: 10}, info, TextStyle::LARGE);
-        overlay.text(Anchor::TopRight, IVec2 {x: 10, y: 10}, format!("fps: {:.1}", fps_counter.fps), TextStyle::LARGE);
+            overlay.text(Anchor::TopLeft, IVec2::new(10, 10), info, TextStyle::LARGE);
+            overlay.text(Anchor::TopRight, IVec2::new(10, 10), format!("fps: {:.1}", fps_counter.fps), TextStyle::LARGE);
+        }
         // overlay.texture(Anchor::BottomRight, IVec2::new(0, 0), &flashlight);
         if console.is_open() {
             console.draw(&mut overlay);
