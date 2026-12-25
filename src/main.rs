@@ -46,7 +46,7 @@ use crate::debug::DebugDraw;
 use crate::physics::Capsule;
 use crate::pathfinding::Pathfinder;
 use crate::console::Console;
-use crate::command::{Command, DebugMode, HELP_TEXT};
+use crate::command::{DebugMode, CommandContext};
 use crate::text_input::TypedChars;
 
 const RENDER_WIDTH: usize = 320;
@@ -187,53 +187,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         let typed = typed_chars.take();
 
         if let Some(command) = console.handle_input(&window, &typed) {
-            match command {
-                Command::Help => console.print(HELP_TEXT),
-                Command::Clear => console.clear(),
-                Command::Teleport { x, y, z } => {
-                    player.position = DVec3::new(x, y, z);
-                    player.velocity = DVec3::ZERO;
-
-                    console.print(&format!("teleported to {x} {y} {z}"));
-                }
-                Command::TeleportRelative { dx, dy, dz } => {
-                    player.position += DVec3::new(dx, dy, dz);
-                    player.velocity = DVec3::ZERO;
-
-                    let DVec3 { x, y, z } = player.position;
-                    console.print(&format!("teleported to {x:.1} {y:.1} {z:.1}"));
-                }
-                Command::Debug(mode) => {
-                    debug_state = mode;
-                    debug.enabled = mode != DebugMode::Off;
-
-                    console.print(&format!("debug mode: {mode:?}"));
-                }
-                Command::GetPosition(id) => {
-                    let position = if player.id == id {
-                        Some(player.position)
-                    } else {
-                        creatures.iter().find(|c| c.id == id).map(|c| c.motion.position)
-                    };
-
-                    match position {
-                        Some(p) => console.print(&format!("{:.1} {:.1} {:.1}", p.x, p.y, p.z)),
-                        None => console.print(&format!("no entity with the id {id}")),
-                    }
-                }
-                Command::GetVelocity(id) => {
-                    let velocity = if player.id == id {
-                        Some(player.velocity)
-                    } else {
-                        creatures.iter().find(|c| c.id == id).map(|c| c.motion.velocity)
-                    };
-
-                    match velocity {
-                        Some(v) => console.print(&format!("{:.1} {:.1} {:.1}", v.x, v.y, v.z)),
-                        None => console.print(&format!("no entity with the id {id}")),
-                    }
-                }
-            }
+            command.execute(CommandContext {
+                console: &mut console,
+                player: &mut player,
+                creatures: &creatures,
+                debug: &mut debug,
+                debug_state: &mut debug_state,
+            });
         }
 
         if !console.is_open() {
