@@ -88,7 +88,7 @@ impl CreatureKind for SimpleCreature {
     fn think(&mut self, motion: &Motion, current_intent: &Intent, senses: &Senses) -> Intent {
         let keep = match current_intent.target {
             Some(t) => {
-                (t - motion.pos).with_y(0.0).length_squared() >= Self::ARRIVED * Self::ARRIVED
+                (t - motion.position).with_y(0.0).length_squared() >= Self::ARRIVED * Self::ARRIVED
                     && senses.time - self.picked_at < Self::GIVE_UP_TIME
             }
             None => false,
@@ -98,7 +98,7 @@ impl CreatureKind for SimpleCreature {
             current_intent.target
         } else {
             self.picked_at = senses.time;
-            let options = senses.pathfinder.reachable_from(motion.pos);
+            let options = senses.pathfinder.reachable_from(motion.position);
             if options.is_empty() {
                 None
             } else {
@@ -114,7 +114,7 @@ impl CreatureKind for SimpleCreature {
         let phase = motion.distance / Self::STRIDE * PI;
         let bob = 0.03 * (2.0 * phase).cos();
 
-        pose.root_pos = motion.pos + DVec3::Y * bob;
+        pose.root_pos = motion.position + DVec3::Y * bob;
         pose.root_rot = DQuat::from_rotation_y(motion.yaw);
 
         for i in 0..2 {

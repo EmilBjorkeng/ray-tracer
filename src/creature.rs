@@ -27,7 +27,7 @@ pub struct Intent {
 }
 
 pub struct Motion {
-    pub pos: DVec3,
+    pub position: DVec3,
     pub velocity: DVec3,
     pub on_ground: bool,
     pub yaw: f64,
@@ -58,14 +58,14 @@ pub struct Creature {
 impl Creature {
     const TURN_SHARPNESS: f64 = 10.0;
 
-    pub fn new(id: EntityId, mut kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, pos: DVec3) -> Self {
+    pub fn new(id: EntityId, mut kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, position: DVec3) -> Self {
         let plan = kind.build();
-        let body = Body::new(id, plan, objects, pos);
+        let body = Body::new(id, plan, objects, position);
 
         Creature {
             id, kind, body,
             motion: Motion {
-                pos,
+                position,
                 velocity: DVec3::ZERO,
                 on_ground: false,
                 yaw: 0.0,
@@ -92,7 +92,7 @@ impl Creature {
 
         match self.current_intent.target {
             Some(goal) => {
-                self.current_intent.move_dir = self.path.steer(self.motion.pos, goal, senses.pathfinder, senses.time);
+                self.current_intent.move_dir = self.path.steer(self.motion.position, goal, senses.pathfinder, senses.time);
                 if self.current_intent.look_at.is_none() {
                     self.current_intent.look_at = self.path.next_waypoint();
                 }
@@ -106,7 +106,7 @@ impl Creature {
         self.motion.velocity.y -= GRAVITY * senses.dt;
 
         let hitbox = self.kind.hitbox();
-        let old_pos = self.motion.pos;
+        let old_pos = self.motion.position;
 
         let step = self.motion.velocity * senses.dt;
         let substeps = ((step.length() / (hitbox.radius * 0.5)).ceil() as usize).clamp(1, MAX_SUBSTEPS);
@@ -114,12 +114,12 @@ impl Creature {
 
         self.motion.on_ground = false;
         for _ in 0..substeps {
-            self.motion.pos += sub;
+            self.motion.position += sub;
 
             let grounded = physics::resolve_collisions(
                 scene,
                 &hitbox,
-                &mut self.motion.pos,
+                &mut self.motion.position,
                 &mut self.motion.velocity,
                 MAX_SLOPE_COS,
                 |obj| obj.owner.is_some(),
@@ -129,7 +129,7 @@ impl Creature {
             }
         }
 
-        let mut moved = self.motion.pos - old_pos;
+        let mut moved = self.motion.position - old_pos;
         moved.y = 0.0;
         let moved = moved.length();
         self.motion.speed = if senses.dt > 0.0 { moved / senses.dt } else { 0.0 };
@@ -137,7 +137,7 @@ impl Creature {
 
         // Lerp
         if let Some(target) = self.current_intent.look_at {
-            let d = target - self.motion.pos;
+            let d = target - self.motion.position;
             if d.x * d.x + d.z * d.z > 1e-9 {
                 let desired = d.x.atan2(d.z);
 
@@ -200,10 +200,10 @@ impl Creature {
 
         // Hitbox
         let hitbox = self.kind.hitbox();
-        debug.capsule(self.motion.pos, hitbox.radius, hitbox.height, 0xFF00FF);
+        debug.capsule(self.motion.position, hitbox.radius, hitbox.height, 0xFF00FF);
 
         // Path
-        let mut prev = self.motion.pos;
+        let mut prev = self.motion.position;
         for &wp in self.path.waypoints() {
             debug.line(prev, wp, 0x0000FF);
             prev = wp;

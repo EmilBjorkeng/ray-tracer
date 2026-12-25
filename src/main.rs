@@ -241,7 +241,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         let creature_capsules: Vec<(DVec3, Capsule)> = creatures
             .iter()
-            .map(|c| (c.motion.pos, c.hitbox()))
+            .map(|c| (c.motion.position, c.hitbox()))
             .collect();
         player.update(&scene, &creature_capsules, dt);
         let camera = player.camera(half_w, half_h);
