@@ -12,7 +12,7 @@ help                 show this list
 clear                clear the console
 tp <x> <y> <z>       teleport to a position
 tpr <x> <y> <z>      teleport relative to you
-debug <0|1|2>        set debug mode";
+debug [0|1|2]        toggle or set debug mode";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DebugMode {
@@ -36,7 +36,7 @@ pub enum Command {
     Clear,
     Teleport { x: f64, y: f64, z: f64 },
     TeleportRelative { dx: f64, dy: f64, dz: f64 },
-    Debug(DebugMode),
+    Debug(Option<DebugMode>),
     GetPosition(EntityId),
     GetVelocity(EntityId),
 }
@@ -49,35 +49,38 @@ impl FromStr for Command {
 
         match parts.as_slice() {
             ["help"] => Ok(Command::Help),
+            ["help", ..] => Err("usage: help".into()),
             ["clear"] => Ok(Command::Clear),
+            ["clear", ..] => Err("usage: clear".into()),
+
             // Teleport
             ["tp", x, y, z] => Ok(Command::Teleport {
                 x: parse_coord(x)?,
                 y: parse_coord(y)?,
                 z: parse_coord(z)?,
             }),
+            ["tp", ..] => Err("usage: tp <x> <y> <z>".into()),
             ["tpr", x, y, z] => Ok(Command::TeleportRelative {
                 dx: parse_coord(x)?,
                 dy: parse_coord(y)?,
                 dz: parse_coord(z)?,
             }),
+            ["tpr", ..] => Err("usage: tpr <x> <y> <z>".into()),
+
             // Debug
-            ["debug", "0"] => Ok(Command::Debug(DebugMode::Off)),
-            ["debug", "1"] => Ok(Command::Debug(DebugMode::Basic)),
-            ["debug", "2"] => Ok(Command::Debug(DebugMode::Nodes)),
-            ["debug", "3"] => Ok(Command::Debug(DebugMode::Grid)),
+            ["debug"] => Ok(Command::Debug(None)),
+            ["debug", "0" | "off"] => Ok(Command::Debug(Some(DebugMode::Off))),
+            ["debug", "1" | "basic"] => Ok(Command::Debug(Some(DebugMode::Basic))),
+            ["debug", "2" | "nodes"] => Ok(Command::Debug(Some(DebugMode::Nodes))),
+            ["debug", "3" | "grid"] => Ok(Command::Debug(Some(DebugMode::Grid))),
+            ["debug", ..] => Err("usage: debug [0|1|2|3]".into()),
 
             // Get info
             ["getpos", id] => Ok(Command::GetPosition(parse_id(id)?)),
-            ["getvel", id] => Ok(Command::GetVelocity(parse_id(id)?)),
-
-            ["help", ..] => Err("usage: help".into()),
-            ["clear", ..] => Err("usage: clear".into()),
-            ["tp", ..] => Err("usage: tp <x> <y> <z>".into()),
-            ["tpr", ..] => Err("usage: tpr <x> <y> <z>".into()),
-            ["debug", ..] => Err("usage: debug <0|1|2>".into()),
             ["getpos", ..] => Err("usage: getpos <id>".into()),
+            ["getvel", id] => Ok(Command::GetVelocity(parse_id(id)?)),
             ["getvel", ..] => Err("usage: getvel <id>".into()),
+
             _ => Err(format!("unknown command: {line} (try help)")),
         }
     }
@@ -97,6 +100,11 @@ impl Command {
                 ctx.player.velocity = DVec3::ZERO;
             }
             Command::Debug(mode) => {
+                let mode = mode.unwrap_or(match *ctx.debug_state {
+                    DebugMode::Off => DebugMode::Basic,
+                    _ => DebugMode::Off,
+                });
+
                 *ctx.debug_state = mode;
                 ctx.debug.enabled = mode != DebugMode::Off;
                 ctx.console.print(&format!("debug mode: {mode:?}"));

@@ -11,7 +11,7 @@ const MAX_OUTPUT_LINES: usize = 500;
 const PADDING: usize = 4;
 const SCALE: usize = 2;
 const PROMPT: &str = "> ";
-const CONSOLE_KEY: Key = Key::F1;
+const CONSOLE_KEY: Key = Key::F3;
 
 #[derive(Default)]
 pub struct Console {
