@@ -209,6 +209,30 @@ fn main() -> Result<(), Box<dyn Error>> {
 
                     console.print(&format!("debug mode: {mode:?}"));
                 }
+                Command::GetPosition(id) => {
+                    let position = if player.id == id {
+                        Some(player.position)
+                    } else {
+                        creatures.iter().find(|c| c.id == id).map(|c| c.motion.position)
+                    };
+
+                    match position {
+                        Some(p) => console.print(&format!("{:.1} {:.1} {:.1}", p.x, p.y, p.z)),
+                        None => console.print(&format!("no entity with the id {id}")),
+                    }
+                }
+                Command::GetVelocity(id) => {
+                    let velocity = if player.id == id {
+                        Some(player.velocity)
+                    } else {
+                        creatures.iter().find(|c| c.id == id).map(|c| c.motion.velocity)
+                    };
+
+                    match velocity {
+                        Some(v) => console.print(&format!("{:.1} {:.1} {:.1}", v.x, v.y, v.z)),
+                        None => console.print(&format!("no entity with the id {id}")),
+                    }
+                }
             }
         }
 

@@ -1,5 +1,7 @@
 use std::str::FromStr;
 
+use crate::entity::EntityId;
+
 pub const HELP_TEXT: &str = "\
 help                 show this list
 clear                clear the console
@@ -22,6 +24,8 @@ pub enum Command {
     Teleport { x: f64, y: f64, z: f64 },
     TeleportRelative { dx: f64, dy: f64, dz: f64 },
     Debug(DebugMode),
+    GetPosition(EntityId),
+    GetVelocity(EntityId),
 }
 
 impl FromStr for Command {
@@ -50,11 +54,17 @@ impl FromStr for Command {
             ["debug", "2"] => Ok(Command::Debug(DebugMode::Nodes)),
             ["debug", "3"] => Ok(Command::Debug(DebugMode::Grid)),
 
+            // Get info
+            ["getpos", id] => Ok(Command::GetPosition(parse_id(id)?)),
+            ["getvel", id] => Ok(Command::GetVelocity(parse_id(id)?)),
+
             ["help", ..] => Err("usage: help".into()),
             ["clear", ..] => Err("usage: clear".into()),
             ["tp", ..] => Err("usage: tp <x> <y> <z>".into()),
             ["tpr", ..] => Err("usage: tpr <x> <y> <z>".into()),
             ["debug", ..] => Err("usage: debug <0|1|2>".into()),
+            ["getpos", ..] => Err("usage: getpos <id>".into()),
+            ["getvel", ..] => Err("usage: getvel <id>".into()),
             _ => Err(format!("unknown command: {line} (try help)")),
         }
     }
@@ -65,4 +75,9 @@ fn parse_coord(s: &str) -> Result<f64, String> {
         Ok(value) if value.is_finite() => Ok(value),
         _ => Err(format!("invalid number: {s}")),
     }
+}
+
+fn parse_id(s: &str) -> Result<EntityId, String> {
+    s.parse::<EntityId>()
+        .map_err(|_| format!("invalid id: {s}"))
 }

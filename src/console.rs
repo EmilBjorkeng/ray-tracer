@@ -29,10 +29,14 @@ impl Console {
 
     pub fn print(&mut self, text: &str) {
         for line in text.lines() {
-            self.output.push_back(line.to_string());
-            if self.output.len() > MAX_OUTPUT_LINES {
-                self.output.pop_front();
-            }
+            self.push_line(line);
+        }
+    }
+
+    fn push_line(&mut self, line: &str) {
+        self.output.push_back(line.to_string());
+        if self.output.len() > MAX_OUTPUT_LINES {
+            self.output.pop_front();
         }
     }
 
@@ -108,7 +112,10 @@ impl Console {
             return None;
         }
 
-        self.print(&format!("{PROMPT}{line}"));
+        if !self.output.is_empty() {
+            self.push_line("");
+        }
+        self.push_line(&format!("{PROMPT}{line}"));
 
         // Don't store the same command twice in a row
         if self.command_history.last().map(String::as_str) != Some(line) {
