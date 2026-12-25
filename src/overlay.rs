@@ -5,8 +5,8 @@ use std::sync::Arc;
 use image::imageops::FilterType;
 use image::RgbaImage;
 
-const GLYPH_SIZE: usize = 8;
-const LINE_HEIGHT: usize = 10;
+pub const GLYPH_SIZE: usize = 8;
+pub const LINE_HEIGHT: usize = 10;
 
 #[allow(dead_code)]
 #[derive(Clone, Copy)]
@@ -31,6 +31,13 @@ impl Default for TextStyle {
             scale: 1,
         }
     }
+}
+
+impl TextStyle {
+    pub const LARGE: Self = Self {
+        colour: 0xFFFFFF,
+        scale: 2,
+    };
 }
 
 #[derive(Clone)]
@@ -84,6 +91,7 @@ impl OverlayTexture {
 #[allow(dead_code)]
 enum Content {
     Text { text: String, style: TextStyle },
+    Rect { size: USizeVec2, colour: u32, alpha: u8 },
     Texture(OverlayTexture),
 }
 
@@ -115,6 +123,26 @@ impl Overlay {
         });
     }
 
+    pub fn rect(&mut self, anchor: Anchor, offset: IVec2, size: USizeVec2, colour: u32, alpha: u8) {
+        self.elements.push(Element {
+            content: Content::Rect { size, colour, alpha },
+            anchor,
+            offset,
+        });
+    }
+
+    pub fn text_box(&mut self, anchor: Anchor, offset: IVec2, text: &str, style: TextStyle, padding: usize) {
+        let size = text_size(text, style.scale) + USizeVec2::splat(padding * 2);
+        self.rect(anchor, offset, size, 0x000000, 180);
+
+        // Corner offsets point inwards, so adding padding works for all corners
+        let text_offset = match anchor {
+            Anchor::Center => offset,
+            _ => offset + IVec2::splat(padding as i32),
+        };
+        self.text(anchor, text_offset, text, style);
+    }
+
     pub fn texture(&mut self, anchor: Anchor, offset: IVec2, image: &OverlayTexture) {
         self.elements.push(Element {
             content: Content::Texture(image.clone()),
@@ -129,6 +157,7 @@ impl Overlay {
         for elem in &self.elements {
             let size = match &elem.content {
                 Content::Text { text, style } => text_size(text, style.scale),
+                Content::Rect { size, .. } => *size,
                 Content::Texture(image) => image.size(),
             };
             let pos = resolve(elem.anchor, elem.offset, size, self.size);
@@ -136,6 +165,9 @@ impl Overlay {
             match &elem.content {
                 Content::Text { text, style } => {
                     draw_text(buffer, self.size, pos, text, style.colour, style.scale);
+                }
+                Content::Rect { size, colour, alpha } => {
+                    draw_rect(buffer, self.size, pos, *size, *colour, *alpha);
                 }
                 Content::Texture(image) => {
                     draw_texture(buffer, self.size, pos, image);
@@ -210,6 +242,31 @@ pub fn text_height(text: &str, scale: usize) -> usize {
 
 pub fn text_size(text: &str, scale: usize) -> USizeVec2 {
     USizeVec2::new(text_width(text, scale), text_height(text, scale))
+}
+
+fn blend(dst: u32, src: u32, alpha: u8) -> u32 {
+    let a = alpha as u32;
+    let channel = |shift: u32| {
+        let s = (src >> shift) & 0xFF;
+        let d = (dst >> shift) & 0xFF;
+        ((s * a + d * (255 - a)) / 255) << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
+fn draw_rect(buffer: &mut [u32], screen: USizeVec2, pos: IVec2, size: USizeVec2, colour: u32, alpha: u8) {
+    let start = pos.max(IVec2::ZERO);
+    let end = (pos + size.as_ivec2()).min(screen.as_ivec2());
+    if start.x >= end.x || start.y >= end.y {
+        return;
+    }
+
+    for y in start.y as usize..end.y as usize {
+        let row = y * screen.x;
+        for pixel in &mut buffer[row + start.x as usize..row + end.x as usize] {
+            *pixel = blend(*pixel, colour, alpha);
+        }
+    }
 }
 
 fn draw_texture(buffer: &mut [u32], size: USizeVec2, pos: IVec2, image: &OverlayTexture) {

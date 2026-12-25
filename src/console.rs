@@ -1,0 +1,151 @@
+use std::collections::VecDeque;
+
+use glam::{IVec2, USizeVec2};
+use minifb::{Key, KeyRepeat, Window};
+
+use crate::command::Command;
+use crate::overlay::{Anchor, Overlay, TextStyle, GLYPH_SIZE, LINE_HEIGHT};
+use crate::text_input::TextInput;
+
+const MAX_OUTPUT_LINES: usize = 500;
+const PADDING: usize = 4;
+const SCALE: usize = 2;
+const PROMPT: &str = "> ";
+const CONSOLE_KEY: Key = Key::F1;
+
+#[derive(Default)]
+pub struct Console {
+    open: bool,
+    input: TextInput,
+    output: VecDeque<String>,
+    command_history: Vec<String>,
+    history_cursor: Option<usize>,
+}
+
+impl Console {
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn print(&mut self, text: &str) {
+        for line in text.lines() {
+            self.output.push_back(line.to_string());
+            if self.output.len() > MAX_OUTPUT_LINES {
+                self.output.pop_front();
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.output.clear();
+    }
+
+    pub fn handle_input(&mut self, window: &Window, typed: &str) -> Option<Command> {
+        if window.is_key_pressed(CONSOLE_KEY, KeyRepeat::No) {
+            self.open = !self.open;
+            return None;
+        }
+        if !self.open {
+            return None;
+        }
+
+        for c in typed.chars() {
+            self.input.insert(c);
+        }
+
+        let mut command = None;
+        for key in window.get_keys_pressed(KeyRepeat::Yes) {
+            match key {
+                Key::Left => self.input.left(),
+                Key::Right => self.input.right(),
+                Key::Home => self.input.home(),
+                Key::End => self.input.end(),
+                Key::Backspace => self.input.backspace(),
+                Key::Delete => self.input.delete(),
+                Key::Up => self.history_up(),
+                Key::Down => self.history_down(),
+                Key::Enter | Key::NumPadEnter => command = command.or(self.submit()),
+                _ => {}
+            }
+        }
+        command
+    }
+
+    pub fn draw(&self, overlay: &mut Overlay) {
+        let style = TextStyle { colour: 0xFFFFFF, scale: SCALE };
+        let char_width = GLYPH_SIZE * SCALE;
+        let line_step = LINE_HEIGHT * SCALE;
+        let at = |x: usize, y: usize| IVec2::new(x as i32, y as i32);
+
+        let panel = USizeVec2::new(overlay.size.x, overlay.size.y / 2);
+        overlay.rect(Anchor::TopLeft, IVec2::ZERO, panel, 0x000000, 180);
+
+        let input_y = panel.y.saturating_sub(PADDING + line_step);
+        let rows = input_y.saturating_sub(PADDING) / line_step;
+        let first = self.output.len().saturating_sub(rows);
+        for (row, line) in self.output.iter().skip(first).enumerate() {
+            let offset = at(PADDING, PADDING + row * line_step);
+            overlay.text(Anchor::TopLeft, offset, line.as_str(), style);
+        }
+
+        // Input field
+        let columns = panel.x.saturating_sub(PADDING * 2) / char_width;
+        let (text, caret) = self.input.visible(columns.saturating_sub(PROMPT.len()));
+        overlay.text(Anchor::TopLeft, at(PADDING, input_y), format!("{PROMPT}{text}"), style);
+
+        // Caret
+        let caret_x = PADDING + (PROMPT.len() + caret) * char_width;
+        let caret_size = USizeVec2::new(SCALE, GLYPH_SIZE * SCALE);
+        overlay.rect(Anchor::TopLeft, at(caret_x, input_y), caret_size, 0xFFFFFF, 255);
+    }
+
+    fn submit(&mut self) -> Option<Command> {
+        self.history_cursor = None;
+
+        let line = self.input.take();
+        let line = line.trim();
+        if line.is_empty() {
+            return None;
+        }
+
+        self.print(&format!("{PROMPT}{line}"));
+
+        // Don't store the same command twice in a row
+        if self.command_history.last().map(String::as_str) != Some(line) {
+            self.command_history.push(line.to_string());
+        }
+
+        match line.parse::<Command>() {
+            Ok(command) => Some(command),
+            Err(message) => {
+                self.print(&message);
+                None
+            }
+        }
+    }
+
+    fn history_up(&mut self) {
+        if self.command_history.is_empty() {
+            return;
+        }
+        let index = match self.history_cursor {
+            Some(i) => i.saturating_sub(1),
+            None => self.command_history.len() - 1,
+        };
+        self.history_cursor = Some(index);
+        self.input.set(self.command_history[index].clone());
+    }
+
+    fn history_down(&mut self) {
+        let Some(index) = self.history_cursor else {
+            return;
+        };
+        if let Some(line) = self.command_history.get(index + 1) {
+            self.history_cursor = Some(index + 1);
+            self.input.set(line.clone());
+        } else {
+            self.history_cursor = None;
+            self.input.take();
+        }
+    }
+}

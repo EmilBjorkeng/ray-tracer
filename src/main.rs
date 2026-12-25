@@ -26,6 +26,9 @@ mod debug;
 mod pathfinding;
 mod body;
 mod entity;
+mod console;
+mod command;
+mod text_input;
 
 use crate::render::render;
 use crate::object::Object;
@@ -42,11 +45,14 @@ use crate::simple_creature::SimpleCreature;
 use crate::debug::DebugDraw;
 use crate::physics::Capsule;
 use crate::pathfinding::Pathfinder;
+use crate::console::Console;
+use crate::command::{Command, DebugMode, HELP_TEXT};
+use crate::text_input::TypedChars;
 
 const RENDER_WIDTH: usize = 320;
 const RENDER_HEIGHT: usize = 180;
-const OVERLAY_WIDTH: usize = 640;
-const OVERLAY_HEIGHT: usize = 360;
+const OVERLAY_WIDTH: usize = 1280;
+const OVERLAY_HEIGHT: usize = 720;
 const DISPLAY_WIDTH: usize = 1280;
 const DISPLAY_HEIGHT: usize = 720;
 
@@ -67,6 +73,11 @@ fn upscale(src: &[u32], src_w: usize, src_h: usize, dst: &mut [u32], scale: usiz
     let dst_w = src_w * scale;
     debug_assert_eq!(src.len(), src_w * src_h);
     debug_assert_eq!(dst.len(), dst_w * src_h * scale);
+
+    if scale == 1 {
+        dst.copy_from_slice(src);
+        return;
+    }
 
     for y in 0..src_h {
         let src_row = &src[y * src_w..(y + 1) * src_w];
@@ -142,8 +153,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
     let mut entity_id_manager = EntityIdManager::new();
 
+    let typed_chars = TypedChars::attach(&mut window);
+    let mut console = Console::default();
     let mut debug = DebugDraw::new();
-    let mut debug_state = 0;
+    let mut debug_state: DebugMode = DebugMode::Off;
 
     let mut player = Player::new(
         entity_id_manager.next(),
@@ -171,26 +184,60 @@ fn main() -> Result<(), Box<dyn Error>> {
         fps_counter.update(dt);
         let time = start.elapsed().as_secs_f64();
 
-        const TURN_SPEED: f64 = 1.5;
+        let typed = typed_chars.take();
 
-        // Turn
-        let mut turn = DVec2::ZERO;
-        if window.is_key_down(Key::Left)  { turn.x -= 1.0; }
-        if window.is_key_down(Key::Right) { turn.x += 1.0; }
-        if window.is_key_down(Key::Up)    { turn.y += 1.0; }
-        if window.is_key_down(Key::Down)  { turn.y -= 1.0; }
-        player.turn(turn.x * TURN_SPEED * dt, turn.y * TURN_SPEED * dt);
+        if let Some(command) = console.handle_input(&window, &typed) {
+            match command {
+                Command::Help => console.print(HELP_TEXT),
+                Command::Clear => console.clear(),
+                Command::Teleport { x, y, z } => {
+                    player.position = DVec3::new(x, y, z);
+                    player.velocity = DVec3::ZERO;
 
-        // Walk
-        let mut input = DVec2::ZERO;
-        if window.is_key_down(Key::W) { input.y += 1.0; }
-        if window.is_key_down(Key::S) { input.y -= 1.0; }
-        if window.is_key_down(Key::D) { input.x += 1.0; }
-        if window.is_key_down(Key::A) { input.x -= 1.0; }
-        player.walk(input, dt);
+                    console.print(&format!("teleported to {x} {y} {z}"));
+                }
+                Command::TeleportRelative { dx, dy, dz } => {
+                    player.position += DVec3::new(dx, dy, dz);
+                    player.velocity = DVec3::ZERO;
 
-        // Jump
-        if window.is_key_down(Key::Space) { player.jump(); }
+                    let DVec3 { x, y, z } = player.position;
+                    console.print(&format!("teleported to {x:.1} {y:.1} {z:.1}"));
+                }
+                Command::Debug(mode) => {
+                    debug_state = mode;
+                    debug.enabled = mode != DebugMode::Off;
+
+                    console.print(&format!("debug mode: {mode:?}"));
+                }
+            }
+        }
+
+        if !console.is_open() {
+            const TURN_SPEED: f64 = 1.5;
+
+            // Turn
+            let mut turn = DVec2::ZERO;
+            if window.is_key_down(Key::Left)  { turn.x -= 1.0; }
+            if window.is_key_down(Key::Right) { turn.x += 1.0; }
+            if window.is_key_down(Key::Up)    { turn.y += 1.0; }
+            if window.is_key_down(Key::Down)  { turn.y -= 1.0; }
+            player.turn(turn.x * TURN_SPEED * dt, turn.y * TURN_SPEED * dt);
+
+            // Walk
+            let mut input = DVec2::ZERO;
+            if window.is_key_down(Key::W) { input.y += 1.0; }
+            if window.is_key_down(Key::S) { input.y -= 1.0; }
+            if window.is_key_down(Key::D) { input.x += 1.0; }
+            if window.is_key_down(Key::A) { input.x -= 1.0; }
+            player.walk(input, dt);
+
+            // Jump
+            if window.is_key_down(Key::Space) { player.jump(); }
+
+            if window.is_key_pressed(Key::T, KeyRepeat::No) {
+                creatures[0].current_intent.target = Some(player.position);
+            }
+        }
 
         let creature_capsules: Vec<(DVec3, Capsule)> = creatures
             .iter()
@@ -198,19 +245,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             .collect();
         player.update(&scene, &creature_capsules, dt);
         let camera = player.camera(half_w, half_h);
-
-        if window.is_key_pressed(Key::F3, KeyRepeat::No) {
-            debug.enabled = true;
-            debug_state += 1;
-            if debug_state > 3 {
-                debug_state = 0;
-                debug.enabled = false;
-            }
-        }
-
-        if window.is_key_pressed(Key::T, KeyRepeat::No) {
-            creatures[0].current_intent.target = Some(player.position);
-        }
 
         // Creatures
         for creature in &mut creatures {
@@ -225,8 +259,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             creature.update(&mut scene, &senses);
             creature.draw_debug(&mut debug, senses.sees_player);
         }
-        if debug_state == 2 { pathfinder.draw_node_debug(&mut debug); }
-        if debug_state == 3 { pathfinder.draw_edge_debug(&mut debug, player.position, 6.0); }
+
+        if debug_state == DebugMode::Nodes {
+            pathfinder.draw_node_debug(&mut debug);
+        }
+        if debug_state == DebugMode::Grid {
+            pathfinder.draw_edge_debug(&mut debug, player.position, 6.0);
+        }
 
         // Render
         render(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera, &scene);
@@ -241,14 +280,22 @@ fn main() -> Result<(), Box<dyn Error>> {
             player.on_ground()
         );
 
-        overlay.text(Anchor::TopLeft, IVec2 {x: 10, y: 10}, info, TextStyle::default());
-        overlay.text(Anchor::TopRight, IVec2 {x: 10, y: 10}, format!("fps: {:.1}", fps_counter.fps), TextStyle::default());
+        overlay.text(Anchor::TopLeft, IVec2 {x: 10, y: 10}, info, TextStyle::LARGE);
+        overlay.text(Anchor::TopRight, IVec2 {x: 10, y: 10}, format!("fps: {:.1}", fps_counter.fps), TextStyle::LARGE);
         // overlay.texture(Anchor::BottomRight, IVec2::new(0, 0), &flashlight);
+        if console.is_open() {
+            console.draw(&mut overlay);
+        }
         overlay.render(&mut overlay_buffer);
 
-        upscale(&overlay_buffer, OVERLAY_WIDTH, OVERLAY_HEIGHT, &mut display_buffer, OVERLAY_TO_DISPLAY);
+        let frame: &[u32] = if OVERLAY_TO_DISPLAY == 1 {
+            &overlay_buffer
+        } else {
+            upscale(&overlay_buffer, OVERLAY_WIDTH, OVERLAY_HEIGHT, &mut display_buffer, OVERLAY_TO_DISPLAY);
+            &display_buffer
+        };
 
-        window.update_with_buffer(&display_buffer, DISPLAY_WIDTH, DISPLAY_HEIGHT)
+        window.update_with_buffer(&frame, DISPLAY_WIDTH, DISPLAY_HEIGHT)
             .expect("could not update window");
     }
 
