@@ -189,7 +189,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             command.execute(CommandContext {
                 console: &mut console,
                 player: &mut player,
-                creatures: &creatures,
+                creatures: &mut creatures,
                 debug: &mut debug,
             });
         }

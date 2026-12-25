@@ -11,27 +11,39 @@ use crate::debug::DebugMode;
 pub const DEBUG_USAGE: &str = "usage: debug [off|stats|creatures|nodes|grid] or [0-4]";
 
 pub const HELP_TEXT: &str = "\
-help                 show this list
-clear                clear the console
-tp <x> <y> <z>       teleport to a position
-tpr <x> <y> <z>      teleport relative to you
-debug [mode]         toggle, or set: off, stats, creatures, nodes, grid (0-4)
-getpos <id>          show the position of an entity
-getvel <id>          show the velocity of an entity";
+help                    show this list
+clear                   clear the console
+tp [id] <x> <y> <z>     teleport to a position
+tpr [id] <x> <y> <z>    teleport relative to you
+debug [mode]            toggle, or set: off, stats, creatures, nodes, grid (0-4)
+getpos <id>             show the position of an entity
+getvel <id>             show the velocity of an entity";
 
 pub struct CommandContext<'a> {
     pub console: &'a mut Console,
     pub player: &'a mut Player,
-    pub creatures: &'a [Creature],
+    pub creatures: &'a mut [Creature],
     pub debug: &'a mut DebugDraw,
+}
+
+impl CommandContext<'_> {
+    fn body_mut(&mut self, id: EntityId) -> Option<(&mut DVec3, &mut DVec3)> {
+        if self.player.id == id {
+            return Some((&mut self.player.position, &mut self.player.velocity));
+        }
+        self.creatures
+            .iter_mut()
+            .find(|c| c.id == id)
+            .map(|c| (&mut c.motion.position, &mut c.motion.velocity))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Command {
     Help,
     Clear,
-    Teleport { x: f64, y: f64, z: f64 },
-    TeleportRelative { dx: f64, dy: f64, dz: f64 },
+    Teleport { id: Option<EntityId>, x: f64, y: f64, z: f64 },
+    TeleportRelative { id: Option<EntityId>, dx: f64, dy: f64, dz: f64 },
     Debug(Option<DebugMode>),
     GetPosition(EntityId),
     GetVelocity(EntityId),
@@ -51,17 +63,19 @@ impl FromStr for Command {
 
             // Teleport
             ["tp", x, y, z] => Ok(Command::Teleport {
-                x: parse_coord(x)?,
-                y: parse_coord(y)?,
-                z: parse_coord(z)?,
+                id: None, x: parse_coord(x)?, y: parse_coord(y)?, z: parse_coord(z)?,
             }),
-            ["tp", ..] => Err("usage: tp <x> <y> <z>".into()),
+            ["tp", id, x, y, z] => Ok(Command::Teleport {
+                id: Some(parse_id(id)?), x: parse_coord(x)?, y: parse_coord(y)?, z: parse_coord(z)?,
+            }),
+            ["tp", ..] => Err("usage: tp [id] <x> <y> <z>".into()),
             ["tpr", x, y, z] => Ok(Command::TeleportRelative {
-                dx: parse_coord(x)?,
-                dy: parse_coord(y)?,
-                dz: parse_coord(z)?,
+                id: None, dx: parse_coord(x)?, dy: parse_coord(y)?, dz: parse_coord(z)?,
             }),
-            ["tpr", ..] => Err("usage: tpr <x> <y> <z>".into()),
+            ["tpr", id, x, y, z] => Ok(Command::TeleportRelative {
+                id: Some(parse_id(id)?), dx: parse_coord(x)?, dy: parse_coord(y)?, dz: parse_coord(z)?,
+            }),
+            ["tpr", ..] => Err("usage: tpr [id] <x> <y> <z>".into()),
 
             // Debug
             ["debug"] => Ok(Command::Debug(None)),
@@ -84,17 +98,33 @@ impl FromStr for Command {
 }
 
 impl Command {
-    pub fn execute(self, ctx: CommandContext<'_>) {
+    pub fn execute(self, mut ctx: CommandContext<'_>) {
         match self {
             Command::Help => ctx.console.print(HELP_TEXT),
             Command::Clear => ctx.console.clear(),
-            Command::Teleport { x, y, z } => {
-                ctx.player.position = DVec3::new(x, y, z);
-                ctx.player.velocity = DVec3::ZERO;
+            Command::Teleport { id, x, y, z } => {
+                let target = id.unwrap_or(ctx.player.id);
+                match ctx.body_mut(target) {
+                    Some((position, velocity)) => {
+                        *position = DVec3::new(x, y, z);
+                        *velocity = DVec3::ZERO;
+                        let position = *position;
+                        print_teleport(ctx.console, id, position);
+                    }
+                    None => ctx.console.print(&format!("no entity with the id {target}")),
+                }
             }
-            Command::TeleportRelative { dx, dy, dz } => {
-                ctx.player.position += DVec3::new(dx, dy, dz);
-                ctx.player.velocity = DVec3::ZERO;
+            Command::TeleportRelative { id, dx, dy, dz } => {
+                let target = id.unwrap_or(ctx.player.id);
+                match ctx.body_mut(target) {
+                    Some((position, velocity)) => {
+                        *position += DVec3::new(dx, dy, dz);
+                        *velocity = DVec3::ZERO;
+                        let position = *position;
+                        print_teleport(ctx.console, id, position);
+                    }
+                    None => ctx.console.print(&format!("no entity with the id {target}")),
+                }
             }
             Command::Debug(mode) => {
                 let mode = mode.unwrap_or(match ctx.debug.mode {
@@ -130,6 +160,17 @@ fn print_vector(console: &mut Console, id: EntityId, value: Option<DVec3>) {
         Some(v) => console.print(&format!("{:.1} {:.1} {:.1}", v.x, v.y, v.z)),
         None => console.print(&format!("no entity with the id {id}")),
     }
+}
+
+fn print_teleport(console: &mut Console, id: Option<EntityId>, position: DVec3) {
+    let target = match id {
+        Some(id) => format!("entity {id}"),
+        None => "player".to_string(),
+    };
+    console.print(&format!(
+        "teleported {target} to {:.1} {:.1} {:.1}",
+        position.x, position.y, position.z
+    ));
 }
 
 fn parse_coord(s: &str) -> Result<f64, String> {
