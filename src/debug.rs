@@ -2,33 +2,46 @@ use glam::DVec3;
 
 use crate::render::Camera;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DebugMode {
+    Off,
+    Stats,
+    Creatures,
+    PathNodes,
+    PathGrid,
+}
+
 const NEAR: f64 = 0.01;
 
 pub struct DebugDraw {
-    pub enabled: bool,
+    pub mode: DebugMode,
     lines: Vec<(DVec3, DVec3, u32)>,
     points: Vec<(DVec3, u32)>,
 }
 
 impl DebugDraw {
     pub fn new() -> Self {
-        DebugDraw { enabled: false, lines: Vec::new(), points: Vec::new() }
+        DebugDraw { mode: DebugMode::Off, lines: Vec::new(), points: Vec::new() }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.mode != DebugMode::Off
     }
 
     pub fn line(&mut self, a: DVec3, b: DVec3, colour: u32) {
-        if self.enabled {
+        if self.enabled() {
             self.lines.push((a, b, colour));
         }
     }
 
     pub fn point(&mut self, p: DVec3, colour: u32) {
-        if self.enabled {
+        if self.enabled() {
             self.points.push((p, colour));
         }
     }
 
     pub fn capsule(&mut self, bottom: DVec3, radius: f64, height: f64, colour: u32) {
-        if !self.enabled {
+        if !self.enabled() {
             return;
         }
         let low = bottom + DVec3::Y * radius;
@@ -70,7 +83,7 @@ impl DebugDraw {
     }
 
     pub fn draw(&mut self, buffer: &mut [u32], width: usize, height: usize, camera: &Camera) {
-        if self.enabled {
+        if self.enabled() {
             let projector = Projector::new(camera, width, height);
 
             for &(a, b, colour) in &self.lines {

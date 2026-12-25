@@ -1,6 +1,6 @@
 use entity::EntityIdManager;
 use glam::{DQuat, DVec2, DVec3, IVec2};
-use minifb::{Key, Scale, Window, WindowOptions, KeyRepeat};
+use minifb::{Key, Scale, Window, WindowOptions};
 use std::time::Instant;
 use std::f64::consts::FRAC_PI_2;
 use std::error::Error;
@@ -42,11 +42,11 @@ use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
 use crate::creature::{Creature, Senses};
 use crate::simple_creature::SimpleCreature;
-use crate::debug::DebugDraw;
+use crate::debug::{DebugDraw, DebugMode};
 use crate::physics::Capsule;
 use crate::pathfinding::Pathfinder;
 use crate::console::Console;
-use crate::command::{DebugMode, CommandContext};
+use crate::command::CommandContext;
 use crate::text_input::TypedChars;
 
 const RENDER_WIDTH: usize = 320;
@@ -156,7 +156,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let typed_chars = TypedChars::attach(&mut window);
     let mut console = Console::default();
     let mut debug = DebugDraw::new();
-    let mut debug_state: DebugMode = DebugMode::Off;
 
     let mut player = Player::new(
         entity_id_manager.next(),
@@ -192,7 +191,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 player: &mut player,
                 creatures: &creatures,
                 debug: &mut debug,
-                debug_state: &mut debug_state,
             });
         }
 
@@ -217,10 +215,6 @@ fn main() -> Result<(), Box<dyn Error>> {
 
             // Jump
             if window.is_key_down(Key::Space) { player.jump(); }
-
-            if window.is_key_pressed(Key::T, KeyRepeat::No) {
-                creatures[0].current_intent.target = Some(player.position);
-            }
         }
 
         let creature_capsules: Vec<(DVec3, Capsule)> = creatures
@@ -244,10 +238,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             creature.draw_debug(&mut debug, senses.sees_player);
         }
 
-        if debug_state == DebugMode::Nodes {
+        if debug.mode == DebugMode::PathNodes {
             pathfinder.draw_node_debug(&mut debug);
         }
-        if debug_state == DebugMode::Grid {
+        if debug.mode == DebugMode::PathGrid {
             pathfinder.draw_edge_debug(&mut debug, player.position, 6.0);
         }
 
@@ -257,7 +251,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         upscale(&render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &mut overlay_buffer, RENDER_TO_OVERLAY);
 
-        if debug_state != DebugMode::Off {
+        if debug.enabled() {
             let info = format!(
                 "pos {:+.1} {:+.1} {:+.1}\nvel {:+.1} {:+.1} {:+.1}\nground {}",
                 player.position.x, player.position.y, player.position.z,

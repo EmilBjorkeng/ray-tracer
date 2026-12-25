@@ -6,28 +6,24 @@ use crate::creature::Creature;
 use crate::debug::DebugDraw;
 use crate::entity::EntityId;
 use crate::player::Player;
+use crate::debug::DebugMode;
+
+pub const DEBUG_USAGE: &str = "usage: debug [off|stats|creatures|nodes|grid] or [0-4]";
 
 pub const HELP_TEXT: &str = "\
 help                 show this list
 clear                clear the console
 tp <x> <y> <z>       teleport to a position
 tpr <x> <y> <z>      teleport relative to you
-debug [0|1|2]        toggle or set debug mode";
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum DebugMode {
-    Off,
-    Basic,
-    Nodes,
-    Grid,
-}
+debug [mode]         toggle, or set: off, stats, creatures, nodes, grid (0-4)
+getpos <id>          show the position of an entity
+getvel <id>          show the velocity of an entity";
 
 pub struct CommandContext<'a> {
     pub console: &'a mut Console,
     pub player: &'a mut Player,
     pub creatures: &'a [Creature],
     pub debug: &'a mut DebugDraw,
-    pub debug_state: &'a mut DebugMode,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,10 +66,11 @@ impl FromStr for Command {
             // Debug
             ["debug"] => Ok(Command::Debug(None)),
             ["debug", "0" | "off"] => Ok(Command::Debug(Some(DebugMode::Off))),
-            ["debug", "1" | "basic"] => Ok(Command::Debug(Some(DebugMode::Basic))),
-            ["debug", "2" | "nodes"] => Ok(Command::Debug(Some(DebugMode::Nodes))),
-            ["debug", "3" | "grid"] => Ok(Command::Debug(Some(DebugMode::Grid))),
-            ["debug", ..] => Err("usage: debug [0|1|2|3]".into()),
+            ["debug", "1" | "on" | "stats"] => Ok(Command::Debug(Some(DebugMode::Stats))),
+            ["debug", "2" | "creature" | "creatures"] => Ok(Command::Debug(Some(DebugMode::Creatures))),
+            ["debug", "3" | "nodes"] => Ok(Command::Debug(Some(DebugMode::PathNodes))),
+            ["debug", "4" | "grid"] => Ok(Command::Debug(Some(DebugMode::PathGrid))),
+            ["debug", ..] => Err(DEBUG_USAGE.into()),
 
             // Get info
             ["getpos", id] => Ok(Command::GetPosition(parse_id(id)?)),
@@ -100,13 +97,12 @@ impl Command {
                 ctx.player.velocity = DVec3::ZERO;
             }
             Command::Debug(mode) => {
-                let mode = mode.unwrap_or(match *ctx.debug_state {
-                    DebugMode::Off => DebugMode::Basic,
+                let mode = mode.unwrap_or(match ctx.debug.mode {
+                    DebugMode::Off => DebugMode::Stats,
                     _ => DebugMode::Off,
                 });
 
-                *ctx.debug_state = mode;
-                ctx.debug.enabled = mode != DebugMode::Off;
+                ctx.debug.mode = mode;
                 ctx.console.print(&format!("debug mode: {mode:?}"));
             }
             Command::GetPosition(id) => {
