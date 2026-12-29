@@ -4,9 +4,12 @@ use glam::DVec3;
 use crate::console::Console;
 use crate::creature::Creature;
 use crate::debug::DebugDraw;
-use crate::entity::EntityId;
 use crate::player::Player;
 use crate::debug::DebugMode;
+use crate::map::reload_map;
+use crate::scene::Scene;
+use crate::pathfinding::Pathfinder;
+use crate::entity::{EntityId, EntityIdManager};
 
 pub const DEBUG_USAGE: &str = "usage: debug [off|stats|creatures|nodes|grid] or [0-4]";
 
@@ -15,6 +18,7 @@ help                    show this list
 clear                   clear the console
 tp [id] <x> <y> <z>     teleport to a position
 tpr [id] <x> <y> <z>    teleport relative to you
+map <name>              load a map
 debug [mode]            toggle, or set: off, stats, creatures, nodes, grid (0-4)
 getpos <id>             show the position of an entity
 getvel <id>             show the velocity of an entity";
@@ -22,8 +26,11 @@ getvel <id>             show the velocity of an entity";
 pub struct CommandContext<'a> {
     pub console: &'a mut Console,
     pub player: &'a mut Player,
-    pub creatures: &'a mut [Creature],
+    pub creatures: &'a mut Vec<Creature>,
     pub debug: &'a mut DebugDraw,
+    pub scene: &'a mut Scene,
+    pub pathfinder: &'a mut Pathfinder,
+    pub entity_id_manager: &'a mut EntityIdManager,
 }
 
 impl CommandContext<'_> {
@@ -38,12 +45,13 @@ impl CommandContext<'_> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Help,
     Clear,
     Teleport { id: Option<EntityId>, x: f64, y: f64, z: f64 },
     TeleportRelative { id: Option<EntityId>, dx: f64, dy: f64, dz: f64 },
+    Map { name: String },
     Debug(Option<DebugMode>),
     GetPosition(EntityId),
     GetVelocity(EntityId),
@@ -76,6 +84,10 @@ impl FromStr for Command {
                 id: Some(parse_id(id)?), dx: parse_coord(x)?, dy: parse_coord(y)?, dz: parse_coord(z)?,
             }),
             ["tpr", ..] => Err("usage: tpr [id] <x> <y> <z>".into()),
+
+            // Load into a different map
+            ["map", name] => Ok(Command::Map { name: name.to_string() }),
+            ["map", ..] => Err("usage: map <name>".into()),
 
             // Debug
             ["debug"] => Ok(Command::Debug(None)),
@@ -124,6 +136,16 @@ impl Command {
                         print_teleport(ctx.console, id, position);
                     }
                     None => ctx.console.print(&format!("no entity with the id {target}")),
+                }
+            }
+            Command::Map { name } => {
+                let path = format!("maps/{name}.ron");
+                let result = reload_map(
+                    &path, ctx.scene, ctx.player, ctx.creatures, ctx.pathfinder, ctx.entity_id_manager,
+                );
+                match result {
+                    Ok(()) => ctx.console.print(&format!("loaded map: {name}")),
+                    Err(e) => ctx.console.print(&format!("could not load map: {e}")),
                 }
             }
             Command::Debug(mode) => {

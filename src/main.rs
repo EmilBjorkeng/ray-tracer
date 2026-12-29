@@ -1,8 +1,7 @@
 use entity::EntityIdManager;
-use glam::{DQuat, DVec2, DVec3, IVec2};
+use glam::{DVec2, DVec3, IVec2};
 use minifb::{Key, Scale, Window, WindowOptions};
 use std::time::Instant;
-use std::f64::consts::FRAC_PI_2;
 use std::error::Error;
 // use std::path::Path;
 // use image::imageops::FilterType;
@@ -22,7 +21,6 @@ mod bvh;
 mod sky;
 mod creature;
 mod simple_creature;
-mod debug_creature;
 mod debug;
 mod pathfinding;
 mod body;
@@ -31,27 +29,20 @@ mod console;
 mod command;
 mod text_input;
 mod sight;
+mod map;
 
 use crate::render::render;
-use crate::object::Object;
-use crate::geometry::Geometry;
-use crate::material::{Material, hex};
-use crate::player::Player;
-use crate::scene::Scene;
 #[allow(unused_imports)]
 use crate::overlay::{Overlay, Anchor, TextStyle, OverlayTexture};
-use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
 use crate::creature::{Creature, Senses};
-#[allow(unused_imports)]
-use crate::simple_creature::SimpleCreature;
-use crate::debug_creature::DebugCreature;
 use crate::debug::{DebugDraw, DebugMode};
 use crate::physics::Capsule;
 use crate::pathfinding::Pathfinder;
 use crate::console::Console;
 use crate::command::CommandContext;
 use crate::text_input::TypedChars;
+use crate::map::Map;
 
 const RENDER_WIDTH: usize = 320;
 const RENDER_HEIGHT: usize = 180;
@@ -117,82 +108,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     let half_w = half_h * RENDER_WIDTH as f64 / RENDER_HEIGHT as f64;
     let player_view_fov = 2.0 * (half_w * VIEW_MARGIN).atan();
 
-    let objects = vec![
-        // Floor and outer walls
-        Object::new(Geometry::Plane, Material::checker(hex(0xE7E7E7), hex(0x959595), 30), DVec3::ZERO, DQuat::IDENTITY, DVec3::splat(20.0)),
-        Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(0.0, 5.0, -20.0), DQuat::from_rotation_x(FRAC_PI_2), DVec3::new(20.0, 1.0, 5.0)),
-        Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(0.0, 5.0, 20.0), DQuat::from_rotation_x(-FRAC_PI_2), DVec3::new(20.0, 1.0, 5.0)),
-        Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(-20.0, 5.0, 0.0), DQuat::from_rotation_z(-FRAC_PI_2), DVec3::new(5.0, 1.0, 20.0)),
-        Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(20.0, 5.0, 0.0), DQuat::from_rotation_z(FRAC_PI_2), DVec3::new(5.0, 1.0, 20.0)),
-
-        // Wall between the rows, with a gap at each end
-        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(0.0, 2.0, -1.0), DQuat::IDENTITY, DVec3::new(17.0, 2.0, 0.1)),
-
-        // Row A dividers
-        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(-10.0, 2.0, -15.5), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 4.5)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(0.0, 2.0, -15.5), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 4.5)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(10.0, 2.0, -15.5), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 4.5)),
-
-        // Row B dividers
-        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(-10.0, 2.0, 12.0), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 8.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(0.0, 2.0, 12.0), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 8.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(10.0, 2.0, 12.0), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 8.0)),
-
-        // Row B pads, stand here
-        Object::new(Geometry::Cube, Material::solid(hex(0xE0A060)), DVec3::new(-15.0, 0.01, 9.0), DQuat::IDENTITY, DVec3::new(0.5, 0.01, 0.5)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xE0A060)), DVec3::new(-5.0, 0.01, 9.0), DQuat::IDENTITY, DVec3::new(0.5, 0.01, 0.5)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xE0A060)), DVec3::new(5.0, 0.01, 9.0), DQuat::IDENTITY, DVec3::new(0.5, 0.01, 0.5)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xE0A060)), DVec3::new(15.0, 0.01, 9.0), DQuat::IDENTITY, DVec3::new(0.5, 0.01, 0.5)),
-    ];
-
-    let directional_light = DirectionalLight {
-        direction: DVec3::new(2.0, 4.0, 2.0).normalize(),
-        intensity: 0.0,
-        colour: DVec3::ONE,
-    };
-
-    let lights = vec![
-        // Row A: lights the creature (0.001, 0.002, 0.004, 0.008)
-        Light { position: DVec3::new(-15.0, 2.5, -14.0), intensity: 0.011, colour: DVec3::ONE },
-        Light { position: DVec3::new(-5.0, 2.5, -14.0), intensity: 0.022, colour: DVec3::ONE },
-        Light { position: DVec3::new(5.0, 2.5, -14.0), intensity: 0.045, colour: DVec3::ONE },
-        Light { position: DVec3::new(15.0, 2.5, -14.0), intensity: 0.087, colour: DVec3::ONE },
-
-        // Row B: lights the player on the pad (0.01, 0.02, 0.04, 0.08)
-        Light { position: DVec3::new(-15.0, 2.5, 6.0), intensity: 0.12, colour: DVec3::ONE },
-        Light { position: DVec3::new(-5.0, 2.5, 6.0), intensity: 0.23, colour: DVec3::ONE },
-        Light { position: DVec3::new(5.0, 2.5, 6.0), intensity: 0.46, colour: DVec3::ONE },
-        Light { position: DVec3::new(15.0, 2.5, 6.0), intensity: 0.93, colour: DVec3::ONE },
-    ];
-
-    let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
-    let mut entity_id_manager = EntityIdManager::new();
-
     let typed_chars = TypedChars::attach(&mut window);
     let mut console = Console::default();
     let mut debug = DebugDraw::new();
+    let mut entity_id_manager = EntityIdManager::new();
 
-    let mut player = Player::new(
-        entity_id_manager.next(),
-        DVec3::new(0.0, 0.0, 3.0),
-        0.0, 0.0
-    );
+    let map = Map::load("maps/debug1.ron").unwrap_or_else(|e| panic!("{e}"));
+    let mut scene = map.to_scene();
+    let mut player = map.player.build(entity_id_manager.next());
+    let mut creatures: Vec<Creature> = map.creatures
+        .iter()
+        .map(|def| Creature::new(entity_id_manager.next(), def.kind.build(), &mut scene.objects, def.position))
+        .collect();
 
-    let mut creatures = vec![
-        // Row A: creature in different light (0.0, 0.15, 0.3, 0.6)
-        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(-15.0, 0.0, -17.0)),
-        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(-5.0, 0.0, -17.0)),
-        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(5.0, 0.0, -17.0)),
-        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(15.0, 0.0, -17.0)),
-
-        // Row B: player in different light (0.0, 0.15, 0.3, 0.6)
-        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(-15.0, 0.0, 18.5)),
-        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(-5.0, 0.0, 18.5)),
-        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(5.0, 0.0, 18.5)),
-        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(15.0, 0.0, 18.5)),
-    ];
-
-    let pathfinder = Pathfinder::build(&scene, DVec2::splat(-20.0), DVec2::splat(20.0), &creatures[0].hitbox());
+    let mut pathfinder = Pathfinder::build(&scene, DVec2::splat(-20.0), DVec2::splat(20.0), &creatures[0].hitbox());
 
     /*let flashlight = OverlayTexture::load_scaled(
         Path::new("assets/textures/flashlight.png"), 0.5, FilterType::Nearest
@@ -216,6 +145,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 player: &mut player,
                 creatures: &mut creatures,
                 debug: &mut debug,
+                scene: &mut scene,
+                pathfinder: &mut pathfinder,
+                entity_id_manager: &mut entity_id_manager,
             });
         }
 
@@ -261,12 +193,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             };
             creature.update(&mut scene, &senses);
             creature.draw_debug(&mut debug, senses.sees_player);
-
-            let sees = creature.visibility_of(player.sight_targets(), player.id, player.position, &scene);
-            let seen = player.visibility_of(
-                creature.sight_targets(), creature.id, creature.motion.position, &scene, player_view_fov,
-            );
-            creature.draw_sight_debug(&mut debug, sees, seen);
         }
 
         if debug.mode == DebugMode::PathNodes {

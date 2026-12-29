@@ -1,0 +1,49 @@
+(
+    player: (
+        position: (-12.0, 0.0, 12.0),
+        yaw: 45.0,
+        pitch: -5.0,
+    ),
+
+    sun: Some((
+        direction: (-3.0, 2.0, 1.0),
+        intensity: 0.3,
+        colour: (1.0, 0.7, 0.4),
+    )),
+
+    lights: [
+        (position: (9.0, 4.5, -9.0), intensity: 5.0, colour: (1.0, 0.2, 0.2)),
+        (position: (-9.0, 2.5, -10.0), intensity: 4.0, colour: (0.3, 0.5, 1.0)),
+        (position: (6.0, 2.5, 8.0), intensity: 1.0, colour: (1.0, 1.0, 1.0)),
+    ],
+
+    objects: [
+        // Floor
+        (geometry: Plane, material: Checker(0xD8D0C0, 0x807868, 20), position: (0.0, 0.0, 0.0), scale: (15.0, 15.0, 15.0)),
+
+        // Outer walls
+        (geometry: Plane, material: Solid(0xC8C0D0), position: (0.0, 2.5, -15.0), rotation: (90.0, 0.0, 0.0), scale: (15.0, 1.0, 2.5)),
+        (geometry: Plane, material: Solid(0xC8C0D0), position: (0.0, 2.5, 15.0), rotation: (-90.0, 0.0, 0.0), scale: (15.0, 1.0, 2.5)),
+        (geometry: Plane, material: Solid(0xC8C0D0), position: (-15.0, 2.5, 0.0), rotation: (0.0, 0.0, -90.0), scale: (2.5, 1.0, 15.0)),
+        (geometry: Plane, material: Solid(0xC8C0D0), position: (15.0, 2.5, 0.0), rotation: (0.0, 0.0, 90.0), scale: (2.5, 1.0, 15.0)),
+
+        // Platform (with ramp)
+        (geometry: Cube, material: Solid(0xB8C4D6), position: (9.0, 1.0, -9.0), scale: (3.0, 1.0, 3.0)),
+        (geometry: Cube, material: Solid(0xD6C4A8), position: (9.0, 0.8607, -3.5557), rotation: (21.801, 0.0, 0.0), scale: (1.5, 0.15, 2.693)),
+
+        // Angled wall
+        (geometry: Cube, material: Solid(0xA8D0B0), position: (-6.0, 1.25, -5.0), rotation: (0.0, 30.0, 0.0), scale: (3.0, 1.25, 0.2)),
+
+        // Checkered pillar
+        (geometry: Cube, material: Checker(0xE0A060, 0x604020, 4), position: (-6.0, 2.0, 4.0), scale: (1.0, 2.0, 1.0)),
+
+        // Crate
+        (geometry: Cube, material: Solid(0xD8A8A8), position: (4.0, 0.82, 6.0), rotation: (30.0, 45.0, 0.0), scale: (0.6, 0.6, 0.6)),
+    ],
+
+    creatures: [
+        (kind: Simple, position: (0.0, 0.0, 0.0)),
+        (kind: Simple, position: (10.0, 0.0, 10.0)),
+        (kind: Simple, position: (-4.0, 0.0, -11.0)),
+    ],
+)

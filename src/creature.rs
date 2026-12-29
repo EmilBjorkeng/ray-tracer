@@ -216,22 +216,4 @@ impl Creature {
             prev = wp;
         }
     }
-
-    pub fn draw_sight_debug(&self, debug: &mut DebugDraw, sees: f64, seen: f64) {
-        let side = DVec3::new(self.motion.yaw.cos(), 0.0, -self.motion.yaw.sin());
-        let base = self.motion.position + DVec3::Y * 2.2;
-
-        Self::draw_bar(debug, base - side * 0.27, side, sees, self.kind.eyesight().threshold, 0xFF2020);
-        Self::draw_bar(debug, base + side * 0.27, side, seen, Eyesight::PLAYER.threshold, 0x2060FF);
-    }
-
-    fn draw_bar(debug: &mut DebugDraw, base: DVec3, side: DVec3, value: f64, threshold: f64, colour: u32) {
-        let top = base + DVec3::Y;
-        let filled = base + DVec3::Y * value;
-        debug.line(base, filled, colour);
-        debug.line(filled, top, 0x404040);
-
-        let mark = base + DVec3::Y * threshold;
-        debug.line(mark - side * 0.1, mark + side * 0.1, 0xFFFFFF);
-    }
 }
