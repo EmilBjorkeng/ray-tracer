@@ -2,9 +2,12 @@ use glam::DVec3;
 
 use crate::geometry::Aabb;
 use crate::ray::Ray;
+use crate::debug::DebugDraw;
 
 const LEAF_SIZE: usize = 4;
 const STACK_SIZE: usize = 64;
+
+const DEBUG_COLOURS: [u32; 6] = [0xFF4040, 0xFFA020, 0xFFFF40, 0x40FF40, 0x40C0FF, 0xC060FF];
 
 #[derive(Debug, Clone, Copy)]
 enum Kind {
@@ -160,39 +163,82 @@ impl Bvh {
             }
         }
     }
+
+    pub fn draw_debug(&self, debug: &mut DebugDraw) {
+        let mut stack = vec![(0u32, 0usize)];
+
+        while let Some((idx, depth)) = stack.pop() {
+            let node = &self.nodes[idx as usize];
+            draw_box(debug, &node.bounds, DEBUG_COLOURS[depth % DEBUG_COLOURS.len()]);
+
+            if let Kind::Interior { left, right } = node.kind {
+                stack.push((left, depth + 1));
+                stack.push((right, depth + 1));
+            }
+        }
+    }
 }
 
 fn build_node(nodes: &mut Vec<Node>, prim_bounds: &[Aabb], centroids: &[DVec3], indices: &mut [u32], start: usize, end: usize) -> u32 {
-    let (min, max) = indices[start..end].iter().fold(
-        (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
-        |(lo, hi), &i| {
-            let b = &prim_bounds[i as usize];
-            (lo.min(b.min), hi.max(b.max))
-        },
-    );
+    let empty = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+    let grow = |(lo, hi): (DVec3, DVec3), i: u32| {
+        let b = &prim_bounds[i as usize];
+        (lo.min(b.min), hi.max(b.max))
+    };
+    let area = |(lo, hi): (DVec3, DVec3)| {
+        let d = hi - lo;
+        d.x * d.y + d.y * d.z + d.z * d.x
+    };
 
+    let (min, max) = indices[start..end].iter().fold(empty, |b, &i| grow(b, i));
     let idx = nodes.len() as u32;
     nodes.push(Node {
         bounds: Aabb { min, max },
         kind: Kind::Leaf { start: start as u32, count: (end - start) as u32 },
     });
-    if end - start <= LEAF_SIZE {
+
+    let n = end - start;
+    if n <= LEAF_SIZE {
         return idx;
     }
 
-    // Median split along the longest axis
-    let extent = max - min;
-    let axis = if extent.x >= extent.y && extent.x >= extent.z {
-        0
-    } else if extent.y >= extent.z {
-        1
-    } else {
-        2
+    let sort = |slice: &mut [u32], axis: usize| {
+        slice.sort_unstable_by(|&a, &b| {
+            centroids[a as usize][axis]
+                .total_cmp(&centroids[b as usize][axis])
+                .then(a.cmp(&b))
+        });
     };
-    let mid = (start + end) / 2;
-    indices[start..end].select_nth_unstable_by(mid - start, |&a, &b| {
-        centroids[a as usize][axis].total_cmp(&centroids[b as usize][axis])
-    });
+
+    let mut best_cost = f64::INFINITY;
+    let mut best_axis = 0;
+    let mut best_left = n / 2;
+    let mut right_area = vec![0.0; n];
+
+    for axis in 0..3 {
+        let slice = &mut indices[start..end];
+        sort(slice, axis);
+
+        let mut b = empty;
+        for i in (1..n).rev() {
+            b = grow(b, slice[i]);
+            right_area[i] = area(b);
+        }
+
+        let mut b = empty;
+        for i in 1..n {
+            b = grow(b, slice[i - 1]);
+            let cost = area(b) * i as f64 + right_area[i] * (n - i) as f64;
+            if cost < best_cost {
+                best_cost = cost;
+                best_axis = axis;
+                best_left = i;
+            }
+        }
+    }
+
+    sort(&mut indices[start..end], best_axis);
+    let mid = start + best_left;
 
     let left = build_node(nodes, prim_bounds, centroids, indices, start, mid);
     let right = build_node(nodes, prim_bounds, centroids, indices, mid, end);
@@ -200,10 +246,25 @@ fn build_node(nodes: &mut Vec<Node>, prim_bounds: &[Aabb], centroids: &[DVec3], 
     idx
 }
 
-fn hit_box(b: &Aabb, origin: DVec3, inv_dir: DVec3, t_min: f64, t_max: f64) -> bool {
+pub fn hit_box(b: &Aabb, origin: DVec3, inv_dir: DVec3, t_min: f64, t_max: f64) -> bool {
     let t0 = (b.min - origin) * inv_dir;
     let t1 = (b.max - origin) * inv_dir;
     let near = t0.min(t1).max_element().max(t_min);
     let far = t0.max(t1).min_element().min(t_max);
     near <= far
+}
+
+fn draw_box(debug: &mut DebugDraw, b: &Aabb, colour: u32) {
+    let corner = |i: u32| DVec3::new(
+        if i & 1 == 0 { b.min.x } else { b.max.x },
+        if i & 2 == 0 { b.min.y } else { b.max.y },
+        if i & 4 == 0 { b.min.z } else { b.max.z },
+    );
+    for i in 0..8 {
+        for bit in [1, 2, 4] {
+            if i & bit == 0 {
+                debug.line(corner(i), corner(i | bit), colour);
+            }
+        }
+    }
 }

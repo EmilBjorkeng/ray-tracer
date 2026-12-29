@@ -71,7 +71,7 @@ pub fn reload_map(
     *creatures = map.creatures
         .iter()
         .map(|def| Creature::new(
-            entity_id_manager.next(), def.name.clone(), def.kind.build(), &mut scene.dynamic_objects, def.position,
+            entity_id_manager.next(), def.name.clone(), def.kind.build(), scene, def.position,
         ))
         .collect();
 

@@ -116,11 +116,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut creatures: Vec<Creature> = map.creatures
         .iter()
         .map(|def| Creature::new(
-            entity_id_manager.next(), def.name.clone(), def.kind.build(), &mut scene.dynamic_objects, def.position,
+            entity_id_manager.next(), def.name.clone(), def.kind.build(), &mut scene, def.position,
         ))
         .collect();
 
-    let mut pathfinder = Pathfinder::build(&scene, DVec2::splat(-20.0), DVec2::splat(20.0), &creatures[0].hitbox());
+    let hitbox = creatures.first()
+        .map_or(Capsule { radius: 0.3, height: 1.8 }, |creature| creature.hitbox());
+    let mut pathfinder = Pathfinder::build(&scene, DVec2::splat(-20.0), DVec2::splat(20.0), &hitbox);
 
     /*let flashlight = OverlayTexture::load_scaled(
         Path::new("assets/textures/flashlight.png"), 0.5, FilterType::Nearest
@@ -202,6 +204,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         if debug.mode == DebugMode::PathGrid {
             pathfinder.draw_edge_debug(&mut debug, player.position, 6.0);
+        }
+
+        if let Some(bvh) = &scene.static_bvh {
+            bvh.draw_debug(&mut debug);
         }
 
         // Render

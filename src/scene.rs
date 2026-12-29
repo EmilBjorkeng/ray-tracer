@@ -5,9 +5,11 @@ use crate::light::{DirectionalLight, Light};
 use crate::ray::Ray;
 use crate::geometry::{Aabb, SurfaceHit};
 use crate::sky::ambient;
-use crate::bvh::Bvh;
+use crate::bvh::{hit_box, Bvh};
 
 pub const EPS: f64 = 1e-6;
+
+const BOX_PAD: DVec3 = DVec3::splat(1e-6);
 
 pub struct View {
     pub eye: DVec3,
@@ -16,10 +18,34 @@ pub struct View {
     pub max_range: f64,
 }
 
+pub struct DynamicObject {
+    pub objects: Vec<Object>,
+    aabb: Aabb,
+}
+
+impl DynamicObject {
+    pub fn new(objects: Vec<Object>) -> Self {
+        let mut group = Self { objects, aabb: Aabb { min: DVec3::ZERO, max: DVec3::ZERO } };
+        group.refresh();
+        group
+    }
+
+    pub fn refresh(&mut self) {
+        let mut min = DVec3::splat(f64::INFINITY);
+        let mut max = DVec3::splat(f64::NEG_INFINITY);
+        for obj in &self.objects {
+            let b = obj.bounds();
+            min = min.min(b.min);
+            max = max.max(b.max);
+        }
+        self.aabb = Aabb { min: min - BOX_PAD, max: max + BOX_PAD };
+    }
+}
+
 pub struct Scene {
     pub static_objects: Vec<Object>,
     pub static_bvh: Option<Bvh>,
-    pub dynamic_objects: Vec<Object>,
+    pub dynamic_objects: Vec<DynamicObject>,
     pub lights: Vec<Light>,
     pub directional_light: Option<DirectionalLight>,
 }
@@ -27,23 +53,34 @@ pub struct Scene {
 impl Scene {
     pub fn new(
         static_objects: Vec<Object>,
-        dynamic_objects: Vec<Object>,
+        dynamic_objects: Vec<DynamicObject>,
         lights: Vec<Light>,
         directional_light: Option<DirectionalLight>,
     ) -> Self {
-        let bounds: Vec<Aabb> = static_objects.iter().map(|obj| obj.bounds()).collect();
+        let bounds: Vec<Aabb> = static_objects.iter()
+            .map(|obj| {
+                let b = obj.bounds();
+                Aabb { min: b.min - BOX_PAD, max: b.max + BOX_PAD }
+            })
+            .collect();
         let static_bvh = (!bounds.is_empty()).then(|| Bvh::build(&bounds));
         Self { static_objects, static_bvh, dynamic_objects, lights, directional_light }
     }
 
     pub fn closest_hit_filtered(&self, ray: &Ray, t_min: f64, t_max: f64, skip: impl Fn(&Object) -> bool) -> Option<(SurfaceHit, &Object)> {
+        let inv_dir = ray.direction.recip();
         let mut closest = t_max;
         let mut best = None;
 
-        for obj in self.dynamic_objects.iter().filter(|obj| !skip(obj)) {
-            if let Some(hit) = obj.intersect(ray, t_min, closest) {
-                closest = hit.t;
-                best = Some((hit, obj));
+        for group in &self.dynamic_objects {
+            if !hit_box(&group.aabb, ray.origin, inv_dir, t_min, closest) {
+                continue;
+            }
+            for obj in group.objects.iter().filter(|obj| !skip(obj)) {
+                if let Some(hit) = obj.intersect(ray, t_min, closest) {
+                    closest = hit.t;
+                    best = Some((hit, obj));
+                }
             }
         }
 
@@ -68,12 +105,15 @@ impl Scene {
     }
 
     pub fn any_hit_filtered(&self, ray: &Ray, t_min: f64, t_max: f64, skip: impl Fn(&Object) -> bool) -> bool {
+        let inv_dir = ray.direction.recip();
         let blocks = |obj: &Object| !skip(obj) && obj.intersect(ray, t_min, t_max).is_some();
 
-        self.dynamic_objects.iter().any(|obj| blocks(obj))
-            || self.static_bvh.as_ref().is_some_and(|bvh| {
-                bvh.any_hit(ray, t_min, t_max, |i| blocks(&self.static_objects[i]))
-            })
+        self.dynamic_objects.iter().any(|group| {
+            hit_box(&group.aabb, ray.origin, inv_dir, t_min, t_max)
+                && group.objects.iter().any(|obj| blocks(obj))
+        }) || self.static_bvh.as_ref().is_some_and(|bvh| {
+            bvh.any_hit(ray, t_min, t_max, |i| blocks(&self.static_objects[i]))
+        })
     }
 
     pub fn any_hit(&self, ray: &Ray, t_min: f64, t_max: f64, mask: Visibility) -> bool {

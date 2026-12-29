@@ -113,8 +113,10 @@ pub fn resolve_collisions(scene: &Scene, capsule: &Capsule, position: &mut DVec3
         if let Some(bvh) = &scene.static_bvh {
             bvh.for_each_overlap(&query, |i| resolve(&scene.static_objects[i]));
         }
-        for obj in &scene.dynamic_objects {
-            resolve(obj);
+        for group in &scene.dynamic_objects {
+            for obj in &group.objects {
+                resolve(obj);
+            }
         }
 
         if !pushed {

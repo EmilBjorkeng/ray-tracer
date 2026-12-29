@@ -3,8 +3,7 @@ use std::f64::consts::{PI, TAU};
 
 pub mod simple;
 
-use crate::object::Object;
-use crate::scene::{Scene, View};
+use crate::scene::{Scene, View, DynamicObject};
 use crate::debug::DebugDraw;
 use crate::player::Player;
 use crate::physics::{self, Capsule, GRAVITY, MAX_SLOPE_COS, MAX_SUBSTEPS};
@@ -56,6 +55,7 @@ pub struct Creature {
     pub name: String,
     kind: Box<dyn CreatureKind>,
     body: Body,
+    pub group: usize,
     pub motion: Motion,
     pub current_intent: Intent,
     path: PathFollower,
@@ -64,13 +64,17 @@ pub struct Creature {
 impl Creature {
     const TURN_SHARPNESS: f64 = 10.0;
 
-    pub fn new(id: EntityId, name: Option<String>, mut kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, position: DVec3) -> Self {
+    pub fn new(id: EntityId, name: Option<String>, mut kind: Box<dyn CreatureKind>, scene: &mut Scene, position: DVec3) -> Self {
         let name = name.unwrap_or_else(|| format!("{}_{id}", kind.name()));
         let plan = kind.build();
-        let body = Body::new(id, plan, objects, position);
+
+        let mut objects = Vec::new();
+        let body = Body::new(id, plan, &mut objects, position);
+        let group = scene.dynamic_objects.len();
+        scene.dynamic_objects.push(DynamicObject::new(objects));
 
         Creature {
-            id, name, kind, body,
+            id, name, kind, body, group,
             motion: Motion {
                 position,
                 velocity: DVec3::ZERO,
@@ -91,7 +95,10 @@ impl Creature {
     pub fn update(&mut self, scene: &mut Scene, senses: &Senses) {
         self.step(scene, senses);
         self.animate(senses);
-        self.body.write(&mut scene.dynamic_objects, self.motion.position);
+
+        let group = &mut scene.dynamic_objects[self.group];
+        self.body.write(&mut group.objects, self.motion.position);
+        group.refresh();
     
         light_targets(self.body.sight_targets_mut(), self.motion.position, scene, |obj| obj.owner == Some(self.id));
     }
