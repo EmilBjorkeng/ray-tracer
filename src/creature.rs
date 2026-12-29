@@ -1,6 +1,8 @@
 use glam::DVec3;
 use std::f64::consts::{PI, TAU};
 
+pub mod simple;
+
 use crate::object::Object;
 use crate::scene::{Scene, View};
 use crate::debug::DebugDraw;

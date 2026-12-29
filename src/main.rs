@@ -20,14 +20,11 @@ mod fps;
 mod bvh;
 mod sky;
 mod creature;
-mod simple_creature;
 mod debug;
 mod pathfinding;
 mod body;
 mod entity;
 mod console;
-mod command;
-mod text_input;
 mod sight;
 mod map;
 
@@ -40,8 +37,8 @@ use crate::debug::{DebugDraw, DebugMode};
 use crate::physics::Capsule;
 use crate::pathfinding::Pathfinder;
 use crate::console::Console;
-use crate::command::CommandContext;
-use crate::text_input::TypedChars;
+use crate::console::command::CommandContext;
+use crate::console::text_input::TypedChars;
 use crate::map::Map;
 
 const RENDER_WIDTH: usize = 320;

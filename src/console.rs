@@ -1,11 +1,14 @@
 use std::collections::VecDeque;
 
+pub mod command;
+pub mod text_input;
+
 use glam::{IVec2, USizeVec2};
 use minifb::{Key, KeyRepeat, Window};
 
-use crate::command::Command;
+use crate::console::command::Command;
 use crate::overlay::{Anchor, Overlay, TextStyle, GLYPH_SIZE, LINE_HEIGHT};
-use crate::text_input::TextInput;
+use crate::console::text_input::TextInput;
 
 const MAX_OUTPUT_LINES: usize = 500;
 const PADDING: usize = 4;

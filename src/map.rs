@@ -15,7 +15,7 @@ use crate::physics::Capsule;
 use crate::scene::Scene;
 use crate::entity::{EntityId, EntityIdManager};
 use crate::player::Player;
-use crate::simple_creature::SimpleCreature;
+use crate::creature::simple::SimpleCreature;
 use crate::pathfinding::Pathfinder;
 
 pub const MAP_DIR: &str = "maps";
