@@ -3,15 +3,14 @@ use glam::DVec3;
 
 use crate::console::Console;
 use crate::creature::Creature;
-use crate::debug::DebugDraw;
+use crate::debug::{DebugDraw, DebugFlags};
 use crate::player::Player;
-use crate::debug::DebugMode;
 use crate::map::{MapError, reload_map, available_maps, MAP_DIR};
 use crate::scene::Scene;
 use crate::pathfinding::Pathfinder;
 use crate::entity::{EntityId, EntityIdManager};
 
-pub const DEBUG_USAGE: &str = "usage: debug [off|stats|creatures|nodes|grid] or [0-4]";
+pub const DEBUG_USAGE: &str = "usage: debug [off | all | stats | creatures | nodes | grid | bvh]... or [0-5]...";
 
 pub const HELP_TEXT: &str = "\
 help                    show this list
@@ -20,7 +19,7 @@ tp [id] <x> <y> <z>     teleport to a position
 tpr [id] <x> <y> <z>    teleport relative to you
 map <name>              load a map
 entities                list all entities and their ids
-debug [mode]            toggle, or set: off, stats, creatures, nodes, grid (0-4)";
+debug [names]           toggle: stats, creatures, nodes, grid, bvh, all (1-5), or off (0)";
 
 pub struct CommandContext<'a> {
     pub console: &'a mut Console,
@@ -46,7 +45,7 @@ impl CommandContext<'_> {
 
 // Suggestions
 pub const COMMANDS: &[&str] = &["clear", "debug", "entities", "help", "map", "tp", "tpr"];
-pub const DEBUG_MODES: &[&str] = &["creatures", "grid", "nodes", "off", "stats"];
+pub const DEBUG_MODES: &[&str] = &["off", "stats", "creatures", "nodes", "grid", "bvh", "all"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -56,7 +55,9 @@ pub enum Command {
     TeleportRelative { id: Option<EntityId>, dx: f64, dy: f64, dz: f64 },
     Map { name: String },
     Entities,
-    Debug(Option<DebugMode>),
+    Debug,
+    DebugOff,
+    DebugToggle(DebugFlags),
 }
 
 impl FromStr for Command {
@@ -96,13 +97,11 @@ impl FromStr for Command {
             ["entities", ..] => Err("usage: entities".into()),
 
             // Debug
-            ["debug"] => Ok(Command::Debug(None)),
-            ["debug", "0" | "off"] => Ok(Command::Debug(Some(DebugMode::Off))),
-            ["debug", "1" | "on" | "stats"] => Ok(Command::Debug(Some(DebugMode::Stats))),
-            ["debug", "2" | "creature" | "creatures"] => Ok(Command::Debug(Some(DebugMode::Creatures))),
-            ["debug", "3" | "nodes"] => Ok(Command::Debug(Some(DebugMode::PathNodes))),
-            ["debug", "4" | "grid"] => Ok(Command::Debug(Some(DebugMode::PathGrid))),
-            ["debug", ..] => Err(DEBUG_USAGE.into()),
+            ["debug"] => Ok(Command::Debug),
+            ["debug", "0" | "off"] => Ok(Command::DebugOff),
+            ["debug", names @ ..] => parse_debug_flags(names)
+                .map(Command::DebugToggle)
+                .ok_or_else(|| DEBUG_USAGE.into()),
 
             _ => Err(format!("unknown command: {line} (try help)")),
         }
@@ -166,14 +165,18 @@ impl Command {
                 }
                 ctx.console.print(&lines.join("\n"));
             }
-            Command::Debug(mode) => {
-                let mode = mode.unwrap_or(match ctx.debug.mode {
-                    DebugMode::Off => DebugMode::Stats,
-                    _ => DebugMode::Off,
-                });
-
-                ctx.debug.mode = mode;
-                ctx.console.print(&format!("debug mode: {mode:?}"));
+            Command::Debug => {
+                let flags = if ctx.debug.enabled() { DebugFlags::empty() } else { DebugFlags::STATS | DebugFlags::CREATURES };
+                ctx.debug.debug_flags = flags;
+                print_debug_flags(ctx.console, flags);
+            }
+            Command::DebugOff => {
+                ctx.debug.debug_flags = DebugFlags::empty();
+                print_debug_flags(ctx.console, DebugFlags::empty());
+            }
+            Command::DebugToggle(flags) => {
+                ctx.debug.debug_flags.toggle(flags);
+                print_debug_flags(ctx.console, ctx.debug.debug_flags);
             }
         }
     }
@@ -190,6 +193,15 @@ fn print_teleport(console: &mut Console, id: Option<EntityId>, position: DVec3) 
     ));
 }
 
+fn print_debug_flags(console: &mut Console, flags: DebugFlags) {
+    if flags.is_empty() {
+        console.print("debug: off");
+        return;
+    }
+    let names: Vec<String> = flags.iter_names().map(|(name, _)| name.to_lowercase()).collect();
+    console.print(&format!("debug: {}", names.join(", ")));
+}
+
 fn parse_coord(s: &str) -> Result<f64, String> {
     match s.parse::<f64>() {
         Ok(value) if value.is_finite() => Ok(value),
@@ -200,4 +212,20 @@ fn parse_coord(s: &str) -> Result<f64, String> {
 fn parse_id(s: &str) -> Result<EntityId, String> {
     s.parse::<EntityId>()
         .map_err(|_| format!("invalid id: {s}"))
+}
+
+fn parse_debug_flags(names: &[&str]) -> Option<DebugFlags> {
+    let mut flags = DebugFlags::empty();
+    for name in names {
+        flags |= match *name {
+            "1" | "on" | "stats" => DebugFlags::STATS,
+            "2" | "creature" | "creatures" => DebugFlags::CREATURES,
+            "3" | "nodes" => DebugFlags::PATH_NODES,
+            "4" | "grid" => DebugFlags::PATH_GRID,
+            "5" | "bvh" => DebugFlags::BVH,
+            "all" => DebugFlags::all(),
+            _ => return None,
+        };
+    }
+    Some(flags)
 }

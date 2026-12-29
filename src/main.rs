@@ -33,7 +33,7 @@ use crate::render::render;
 use crate::overlay::{Overlay, Anchor, TextStyle, OverlayTexture};
 use crate::fps::FpsCounter;
 use crate::creature::{Creature, Senses};
-use crate::debug::{DebugDraw, DebugMode};
+use crate::debug::{DebugDraw, DebugFlags};
 use crate::physics::Capsule;
 use crate::pathfinding::Pathfinder;
 use crate::console::Console;
@@ -196,18 +196,23 @@ fn main() -> Result<(), Box<dyn Error>> {
                 pathfinder: &pathfinder,
             };
             creature.update(&mut scene, &senses);
-            creature.draw_debug(&mut debug, senses.sees_player);
+
+            if debug.debug_flags.contains(DebugFlags::CREATURES) {
+                creature.draw_debug(&mut debug, senses.sees_player);
+            }
         }
 
-        if debug.mode == DebugMode::PathNodes {
+        // Debug
+        if debug.debug_flags.contains(DebugFlags::PATH_NODES) {
             pathfinder.draw_node_debug(&mut debug);
         }
-        if debug.mode == DebugMode::PathGrid {
+        if debug.debug_flags.contains(DebugFlags::PATH_GRID) {
             pathfinder.draw_edge_debug(&mut debug, player.position, 6.0);
         }
-
-        if let Some(bvh) = &scene.static_bvh {
-            bvh.draw_debug(&mut debug);
+        if debug.debug_flags.contains(DebugFlags::BVH) {
+            if let Some(bvh) = &scene.static_bvh {
+                bvh.draw_debug(&mut debug);
+            }
         }
 
         // Render
@@ -216,7 +221,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         upscale(&render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &mut overlay_buffer, RENDER_TO_OVERLAY);
 
-        if debug.enabled() {
+        if debug.debug_flags.contains(DebugFlags::STATS) {
             let info = format!(
                 "pos {:+.1} {:+.1} {:+.1}\nvel {:+.1} {:+.1} {:+.1}\nground {}",
                 player.position.x, player.position.y, player.position.z,
@@ -227,7 +232,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             overlay.text(Anchor::TopLeft, IVec2::new(10, 10), info, TextStyle::LARGE);
         }
         overlay.text(Anchor::TopRight, IVec2::new(10, 10), format!("{:.1}", fps_counter.fps), TextStyle::LARGE);
+
         // overlay.texture(Anchor::BottomRight, IVec2::new(0, 0), &flashlight);
+
         if console.is_open() {
             console.draw(&mut overlay);
         }

@@ -2,30 +2,32 @@ use glam::DVec3;
 
 use crate::render::Camera;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum DebugMode {
-    Off,
-    Stats,
-    Creatures,
-    PathNodes,
-    PathGrid,
+bitflags::bitflags! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DebugFlags: u8 {
+        const STATS      = 1 << 0; // Position, velocity
+        const CREATURES  = 1 << 1; // Skeleton, hitbox, view direction, path
+        const PATH_NODES = 1 << 2; // Walkable points
+        const PATH_GRID  = 1 << 3; // Grid between points
+        const BVH        = 1 << 4; // Boxes around static objects
+    }
 }
 
 const NEAR: f64 = 0.01;
 
 pub struct DebugDraw {
-    pub mode: DebugMode,
+    pub debug_flags: DebugFlags,
     lines: Vec<(DVec3, DVec3, u32)>,
     points: Vec<(DVec3, u32)>,
 }
 
 impl DebugDraw {
     pub fn new() -> Self {
-        DebugDraw { mode: DebugMode::Off, lines: Vec::new(), points: Vec::new() }
+        DebugDraw { debug_flags: DebugFlags::empty(), lines: Vec::new(), points: Vec::new() }
     }
 
     pub fn enabled(&self) -> bool {
-        self.mode != DebugMode::Off
+        !self.debug_flags.is_empty()
     }
 
     pub fn line(&mut self, a: DVec3, b: DVec3, colour: u32) {
