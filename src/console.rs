@@ -9,9 +9,12 @@ use crate::text_input::TextInput;
 
 const MAX_OUTPUT_LINES: usize = 500;
 const PADDING: usize = 4;
-const SCALE: usize = 2;
 const PROMPT: &str = "> ";
 const CONSOLE_KEY: Key = Key::F3;
+
+const SCALE: usize = 2;
+const CHAR_WIDTH: usize = GLYPH_SIZE * SCALE;
+const LINE_STEP: usize = LINE_HEIGHT * SCALE;
 
 #[derive(Default)]
 pub struct Console {
@@ -77,28 +80,36 @@ impl Console {
 
     pub fn draw(&self, overlay: &mut Overlay) {
         let style = TextStyle { colour: 0xFFFFFF, scale: SCALE };
-        let char_width = GLYPH_SIZE * SCALE;
-        let line_step = LINE_HEIGHT * SCALE;
         let at = |x: usize, y: usize| IVec2::new(x as i32, y as i32);
 
         let panel = USizeVec2::new(overlay.size.x, overlay.size.y / 2);
         overlay.rect(Anchor::TopLeft, IVec2::ZERO, panel, 0x000000, 180);
 
-        let input_y = panel.y.saturating_sub(PADDING + line_step);
-        let rows = input_y.saturating_sub(PADDING) / line_step;
-        let first = self.output.len().saturating_sub(rows);
-        for (row, line) in self.output.iter().skip(first).enumerate() {
-            let offset = at(PADDING, PADDING + row * line_step);
-            overlay.text(Anchor::TopLeft, offset, line.as_str(), style);
+        let input_y = panel.y.saturating_sub(PADDING + LINE_STEP);
+        let rows = input_y.saturating_sub(PADDING) / LINE_STEP;
+        let columns = panel.x.saturating_sub(PADDING * 2) / CHAR_WIDTH;
+
+        let mut lines: Vec<&str> = Vec::new();
+        for line in self.output.iter().rev() {
+            if lines.len() >= rows {
+                break;
+            }
+            lines.extend(wrap(line, columns).into_iter().rev());
+        }
+        lines.truncate(rows);
+
+        for (row, line) in lines.iter().rev().enumerate() {
+            let offset = at(PADDING, PADDING + row * LINE_STEP);
+            overlay.text(Anchor::TopLeft, offset, *line, style);
         }
 
         // Input field
-        let columns = panel.x.saturating_sub(PADDING * 2) / char_width;
+        let columns = panel.x.saturating_sub(PADDING * 2) / CHAR_WIDTH;
         let (text, caret) = self.input.visible(columns.saturating_sub(PROMPT.len()));
         overlay.text(Anchor::TopLeft, at(PADDING, input_y), format!("{PROMPT}{text}"), style);
 
         // Caret
-        let caret_x = PADDING + (PROMPT.len() + caret) * char_width;
+        let caret_x = PADDING + (PROMPT.len() + caret) * CHAR_WIDTH;
         let caret_size = USizeVec2::new(SCALE, GLYPH_SIZE * SCALE);
         overlay.rect(Anchor::TopLeft, at(caret_x, input_y), caret_size, 0xFFFFFF, 255);
     }
@@ -156,3 +167,21 @@ impl Console {
         }
     }
 }
+
+    fn wrap(text: &str, columns: usize) -> Vec<&str> {
+        let columns = columns.max(1);
+        let mut lines = Vec::new();
+        let mut rest = text;
+
+        while let Some((limit, next)) = rest.char_indices().nth(columns) {
+            let end = if next == ' ' {
+                limit
+            } else {
+                rest[..limit].rfind(' ').filter(|&i| i > 0).unwrap_or(limit)
+            };
+            lines.push(&rest[..end]);
+            rest = rest[end..].trim_start_matches(' ');
+        }
+        lines.push(rest);
+        lines
+    }
