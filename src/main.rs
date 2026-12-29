@@ -111,7 +111,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut entity_id_manager = EntityIdManager::new();
 
     let map = Map::load("maps/debug1.ron").unwrap_or_else(|e| panic!("{e}"));
-    let mut scene = map.to_scene();
+    let mut scene = map.to_scene().unwrap_or_else(|e| panic!("{e}"));
     let mut player = map.player.build(entity_id_manager.next());
     let mut creatures: Vec<Creature> = map.creatures
         .iter()
@@ -216,8 +216,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
 
             overlay.text(Anchor::TopLeft, IVec2::new(10, 10), info, TextStyle::LARGE);
-            overlay.text(Anchor::TopRight, IVec2::new(10, 10), format!("fps: {:.1}", fps_counter.fps), TextStyle::LARGE);
         }
+        overlay.text(Anchor::TopRight, IVec2::new(10, 10), format!("{:.1}", fps_counter.fps), TextStyle::LARGE);
         // overlay.texture(Anchor::BottomRight, IVec2::new(0, 0), &flashlight);
         if console.is_open() {
             console.draw(&mut overlay);

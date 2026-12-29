@@ -7,7 +7,7 @@ use glam::{DQuat, DVec3, EulerRot, DVec2};
 use serde::Deserialize;
 
 use crate::creature::{CreatureKind, Creature};
-use crate::geometry::Geometry;
+use crate::geometry::{Geometry, Mesh};
 use crate::light::{DirectionalLight, Light};
 use crate::material::{Material, hex};
 use crate::object::Object;
@@ -19,6 +19,10 @@ use crate::creature::simple::SimpleCreature;
 use crate::pathfinding::Pathfinder;
 
 pub const MAP_DIR: &str = "maps";
+
+fn default_scale() -> DVec3 {
+    DVec3::ONE
+}
 
 #[derive(Debug)]
 pub enum MapError {
@@ -58,10 +62,11 @@ pub fn reload_map(
     entity_id_manager: &mut EntityIdManager,
 ) -> Result<(), MapError> {
     let map = Map::load(path)?;
+    let new_scene = map.to_scene()?;
 
     entity_id_manager.release_all_except(&[player.id]);
 
-    *scene = map.to_scene();
+    *scene = new_scene;
     *player = map.player.build(player.id);
     *creatures = map.creatures
         .iter()
@@ -98,12 +103,12 @@ impl Map {
         ron::from_str(&text).map_err(|e| MapError::Invalid(format!("{}: {e}", path.display())))
     }
 
-    pub fn to_scene(&self) -> Scene {
-        Scene {
-            objects: self.objects.iter().map(ObjectDef::build).collect(),
+    pub fn to_scene(&self) -> Result<Scene, MapError> {
+        Ok(Scene {
+            objects: self.objects.iter().map(ObjectDef::build).collect::<Result<_, _>>()?,
             lights: self.lights.iter().map(LightDef::build).collect(),
             directional_light: self.sun.as_ref().map(SunDef::build),
-        }
+        })
     }
 }
 
@@ -138,42 +143,86 @@ impl LightDef {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ObjectDef {
     pub geometry: GeometryDef,
     pub material: MaterialDef,
+    #[serde(default)]
+    pub specular: f64,
+    #[serde(default)]
+    pub metallic: f64,
     pub position: DVec3,
     #[serde(default)]
     pub rotation: DVec3,
+    #[serde(default = "default_scale")]
     pub scale: DVec3,
 }
 
 impl ObjectDef {
-    fn build(&self) -> Object {
-        let geometry = match self.geometry {
-            GeometryDef::Plane => Geometry::Plane,
-            GeometryDef::Cube => Geometry::Cube,
-        };
-        let material = match self.material {
-            MaterialDef::Solid(colour) => Material::solid(hex(colour)),
-            MaterialDef::Checker(a, b, squares) => Material::checker(hex(a), hex(b), squares),
-        };
+    fn build(&self) -> Result<Object, MapError> {
+        if !(0.0..=1.0).contains(&self.metallic) {
+            return Err(MapError::Invalid(format!(
+                "metallic must be between 0 and 1, got {}", self.metallic,
+            )));
+        }
+
+        let geometry = self.geometry.build()?;
+        let material = self.material.build()?
+            .with_specular(self.specular)
+            .with_metallic(self.metallic);
         let rotation = DQuat::from_euler(
             EulerRot::YXZ,
             self.rotation.y.to_radians(),
             self.rotation.x.to_radians(),
             self.rotation.z.to_radians(),
         );
-        Object::new(geometry, material, self.position, rotation, self.scale)
+        Ok(Object::new(geometry, material, self.position, rotation, self.scale))
     }
 }
 
 #[derive(Deserialize)]
-pub enum GeometryDef { Plane, Cube }
+pub enum GeometryDef {
+    Plane,
+    Cube,
+    Sphere,
+    Mesh(String),
+}
+
+impl GeometryDef {
+    fn build(&self) -> Result<Geometry, MapError> {
+        match self {
+            GeometryDef::Plane => Ok(Geometry::Plane),
+            GeometryDef::Cube => Ok(Geometry::Cube),
+            GeometryDef::Sphere => Ok(Geometry::Sphere),
+            // Mesh::new already includes the path in its error messages
+            GeometryDef::Mesh(path) => Mesh::new(path)
+                .map(Geometry::Mesh)
+                .map_err(|e| MapError::Invalid(e.to_string())),
+        }
+    }
+}
 
 #[derive(Deserialize)]
 pub enum MaterialDef {
     Solid(u32),
     Checker(u32, u32, u32),
+    Image(String),
+}
+
+impl MaterialDef {
+    fn build(&self) -> Result<Material, MapError> {
+        match self {
+            MaterialDef::Solid(colour) => Ok(Material::solid(hex(*colour))),
+            MaterialDef::Checker(_, _, 0) => {
+                Err(MapError::Invalid("checker count must be at least 1".to_string()))
+            }
+            MaterialDef::Checker(a, b, count) => {
+                Ok(Material::checker(hex(*a), hex(*b), *count))
+            }
+            MaterialDef::Image(path) => Material::image_texture(path)
+                .map_err(|e| MapError::Invalid(format!("{path}: {e}"))),
+        }
+    }
 }
 
 #[derive(Deserialize)]
