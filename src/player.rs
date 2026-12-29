@@ -10,6 +10,7 @@ use crate::physics::{
 };
 use crate::scene::{Scene, View};
 use crate::entity::EntityId;
+use crate::sight::{Eyesight, SightTarget, light_targets, visibility};
 
 pub struct Player {
     pub id: EntityId,
@@ -18,7 +19,7 @@ pub struct Player {
     pub yaw: f64,
     pub pitch: f64,
     on_ground: bool,
-    pub sight_targets: Vec<DVec3>,
+    pub sight_targets: Vec<SightTarget>,
 }
 
 impl Player {
@@ -38,9 +39,9 @@ impl Player {
             yaw, pitch,
             on_ground: false,
             sight_targets: vec![
-                DVec3::new(0.0, 0.2, 0.0),
-                DVec3::new(0.0, 0.9, 0.0),
-                DVec3::new(0.0, 1.6, 0.0),
+                SightTarget::new(DVec3::new(0.0, 0.2, 0.0)),
+                SightTarget::new(DVec3::new(0.0, 0.9, 0.0)),
+                SightTarget::new(DVec3::new(0.0, 1.6, 0.0)),
             ],
         }
     }
@@ -108,6 +109,8 @@ impl Player {
                 self.on_ground = true;
             }
         }
+
+        light_targets(&mut self.sight_targets, self.position, scene, |obj| obj.owner == Some(self.id));
     }
 
     pub fn forward(&self) -> DVec3 {
@@ -131,21 +134,23 @@ impl Player {
         }
     }
 
-    pub fn sight_targets(&self) -> &[DVec3] {
+    pub fn sight_targets(&self) -> &[SightTarget] {
         &self.sight_targets
     }
 
-    pub fn can_see(&self, targets: &[DVec3], owner: EntityId, scene: &Scene, fov: f64) -> bool {
+    pub fn visibility_of(&self, targets: &[SightTarget], owner: EntityId, owner_position: DVec3, scene: &Scene, fov: f64) -> f64 {
         let view = View {
             eye: self.eye(),
             forward: self.forward(),
             fov,
             max_range: f64::INFINITY,
         };
-        scene.any_visible(
-            &view,
-            targets.iter().copied(),
-            |obj| obj.owner == Some(owner) || obj.owner == Some(self.id),
-        )
+        visibility(&view, &Eyesight::PLAYER, targets, owner_position, scene, |obj| {
+            obj.owner == Some(owner) || obj.owner == Some(self.id)
+        })
+    }
+
+    pub fn can_see(&self, targets: &[SightTarget], owner: EntityId, owner_position: DVec3, scene: &Scene, fov: f64) -> bool {
+        self.visibility_of(targets, owner, owner_position, scene, fov) > Eyesight::PLAYER.threshold
     }
 }

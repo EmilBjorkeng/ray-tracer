@@ -7,6 +7,7 @@ use crate::body::{BodyPlan, Pose};
 use crate::geometry::Geometry;
 use crate::material::{Material, hex};
 use crate::physics::Capsule;
+use crate::sight::Eyesight;
 
 pub struct SimpleCreature {
     root: usize,
@@ -143,5 +144,9 @@ impl CreatureKind for SimpleCreature {
 
     fn fov(&self) -> f64 {
         120f64.to_radians()
+    }
+
+    fn eyesight(&self) -> Eyesight {
+        Eyesight::NORMAL
     }
 }

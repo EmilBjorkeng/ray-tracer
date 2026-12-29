@@ -5,6 +5,7 @@ use crate::material::Material;
 use crate::object::{Object, Visibility};
 use crate::debug::DebugDraw;
 use crate::entity::EntityId;
+use crate::sight::SightTarget;
 
 pub struct Body {
     skeleton: Skeleton,
@@ -12,13 +13,14 @@ pub struct Body {
     eye: (usize, DVec3),
     sight_offsets: Vec<(usize, DVec3)>,
     eye_position: DVec3,
-    sight_targets: Vec<DVec3>,
+    sight_targets: Vec<SightTarget>,
 }
 
 impl Body {
     pub fn new(owner: EntityId, mut plan: BodyPlan, objects: &mut Vec<Object>, pos: DVec3) -> Self {
         let eye = plan.eye;
         let sight_offsets = std::mem::take(&mut plan.sight_targets);
+        let sight_targets = vec![SightTarget::new(DVec3::ZERO); sight_offsets.len()];
 
         let mut skeleton = Skeleton::spawn(plan, objects, owner);
         let mut pose = Pose::rest(skeleton.bone_count());
@@ -28,15 +30,15 @@ impl Body {
         let mut body = Body {
             skeleton, pose, eye, sight_offsets,
             eye_position: pos,
-            sight_targets: Vec::new(),
+            sight_targets,
         };
-        body.update_attachments();
+        body.update_attachments(pos);
         body
     }
 
-    pub fn write(&mut self, objects: &mut [Object]) {
+    pub fn write(&mut self, objects: &mut [Object], owner_position: DVec3) {
         self.skeleton.apply(&self.pose, objects);
-        self.update_attachments();
+        self.update_attachments(owner_position);
     }
 
     #[allow(dead_code)]
@@ -44,31 +46,33 @@ impl Body {
         self.eye_position
     }
 
-    pub fn sight_targets(&self) -> &[DVec3] {
+    pub fn sight_targets(&self) -> &[SightTarget] {
         &self.sight_targets
     }
 
-    fn update_attachments(&mut self) {
+    pub fn sight_targets_mut(&mut self) -> &mut [SightTarget] {
+        &mut self.sight_targets
+    }
+
+    fn update_attachments(&mut self, owner_position: DVec3) {
         let (bone, offset) = self.eye;
         let (pos, rot) = self.skeleton.joint_transform(bone);
         self.eye_position = pos + rot * offset;
 
-        self.sight_targets.clear();
-        for &(bone, offset) in &self.sight_offsets {
+        for (target, &(bone, offset)) in self.sight_targets.iter_mut().zip(&self.sight_offsets) {
             let (pos, rot) = self.skeleton.joint_transform(bone);
-            self.sight_targets.push(pos + rot * offset);
+            target.offset = pos + rot * offset - owner_position;
         }
     }
 
-    pub fn draw_debug(&self, debug: &mut DebugDraw) {
+    pub fn draw_debug(&self, debug: &mut DebugDraw, owner_position: DVec3) {
         self.skeleton.draw_debug(debug);
 
         // Sight targets
-        for &target in &self.sight_targets {
-            debug.point(target, 0x00FFFF);
+        for target in &self.sight_targets {
+            debug.point(target.position(owner_position), 0x00FFFF);
         }
     }
-
 }
 
 pub struct Bone {

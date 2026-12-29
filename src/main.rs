@@ -22,6 +22,7 @@ mod bvh;
 mod sky;
 mod creature;
 mod simple_creature;
+mod debug_creature;
 mod debug;
 mod pathfinding;
 mod body;
@@ -29,6 +30,7 @@ mod entity;
 mod console;
 mod command;
 mod text_input;
+mod sight;
 
 use crate::render::render;
 use crate::object::Object;
@@ -41,7 +43,9 @@ use crate::overlay::{Overlay, Anchor, TextStyle, OverlayTexture};
 use crate::light::{DirectionalLight, Light};
 use crate::fps::FpsCounter;
 use crate::creature::{Creature, Senses};
+#[allow(unused_imports)]
 use crate::simple_creature::SimpleCreature;
+use crate::debug_creature::DebugCreature;
 use crate::debug::{DebugDraw, DebugMode};
 use crate::physics::Capsule;
 use crate::pathfinding::Pathfinder;
@@ -114,40 +118,51 @@ fn main() -> Result<(), Box<dyn Error>> {
     let player_view_fov = 2.0 * (half_w * VIEW_MARGIN).atan();
 
     let objects = vec![
+        // Floor and outer walls
         Object::new(Geometry::Plane, Material::checker(hex(0xE7E7E7), hex(0x959595), 30), DVec3::ZERO, DQuat::IDENTITY, DVec3::splat(20.0)),
         Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(0.0, 5.0, -20.0), DQuat::from_rotation_x(FRAC_PI_2), DVec3::new(20.0, 1.0, 5.0)),
         Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(0.0, 5.0, 20.0), DQuat::from_rotation_x(-FRAC_PI_2), DVec3::new(20.0, 1.0, 5.0)),
         Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(-20.0, 5.0, 0.0), DQuat::from_rotation_z(-FRAC_PI_2), DVec3::new(5.0, 1.0, 20.0)),
         Object::new(Geometry::Plane, Material::solid(hex(0xD0D0D0)), DVec3::new(20.0, 5.0, 0.0), DQuat::from_rotation_z(FRAC_PI_2), DVec3::new(5.0, 1.0, 20.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(-10.0, 4.0, -10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(10.0, 4.0, -10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(-10.0, 4.0, 10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xD0D0D0)), DVec3::new(10.0, 4.0, 10.0), DQuat::IDENTITY, DVec3::new(1.0, 4.0, 1.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(0.0, 1.5, -17.0), DQuat::IDENTITY, DVec3::new(6.0, 1.5, 3.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xD6C4A8)), DVec3::new(0.0, 1.359551, -10.052668), DQuat::from_rotation_x(0.358771), DVec3::new(1.5, 0.15, 4.272002)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(17.0, 1.5, -17.0), DQuat::IDENTITY, DVec3::new(3.0, 1.5, 3.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xA8D0B0)), DVec3::new(10.0, 2.85, -17.5), DQuat::IDENTITY, DVec3::new(4.0, 0.15, 1.5)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xC8B8D8)), DVec3::new(16.5, 1.365836, -11.067082), DQuat::from_rotation_x(0.463648), DVec3::new(1.5, 0.15, 3.354102)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xD8A8A8)), DVec3::new(-17.0, 1.4, 4.0), DQuat::IDENTITY, DVec3::new(3.0, 0.2, 2.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(-16.5, 1.0, 16.0), DQuat::IDENTITY, DVec3::new(2.5, 1.0, 3.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xE0A060)), DVec3::new(-13.37, 0.91, 16.0), DQuat::from_rotation_z(-0.927295), DVec3::new(1.25, 0.15, 1.0)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xB0B0E0)), DVec3::new(10.5, 0.5, 15.5), DQuat::IDENTITY, DVec3::new(2.5, 0.5, 3.5)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xB0B0E0)), DVec3::new(16.2, 0.5, 15.5), DQuat::IDENTITY, DVec3::new(2.8, 0.5, 3.5)),
-        Object::new(Geometry::Cube, Material::solid(hex(0xD6C4A8)), DVec3::new(6.03638, 0.354479, 15.5), DQuat::from_rotation_z(0.244979), DVec3::new(2.061553, 0.15, 1.5)),
+
+        // Wall between the rows, with a gap at each end
+        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(0.0, 2.0, -1.0), DQuat::IDENTITY, DVec3::new(17.0, 2.0, 0.1)),
+
+        // Row A dividers
+        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(-10.0, 2.0, -15.5), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 4.5)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(0.0, 2.0, -15.5), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 4.5)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(10.0, 2.0, -15.5), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 4.5)),
+
+        // Row B dividers
+        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(-10.0, 2.0, 12.0), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 8.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(0.0, 2.0, 12.0), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 8.0)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xB8C4D6)), DVec3::new(10.0, 2.0, 12.0), DQuat::IDENTITY, DVec3::new(0.1, 2.0, 8.0)),
+
+        // Row B pads, stand here
+        Object::new(Geometry::Cube, Material::solid(hex(0xE0A060)), DVec3::new(-15.0, 0.01, 9.0), DQuat::IDENTITY, DVec3::new(0.5, 0.01, 0.5)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xE0A060)), DVec3::new(-5.0, 0.01, 9.0), DQuat::IDENTITY, DVec3::new(0.5, 0.01, 0.5)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xE0A060)), DVec3::new(5.0, 0.01, 9.0), DQuat::IDENTITY, DVec3::new(0.5, 0.01, 0.5)),
+        Object::new(Geometry::Cube, Material::solid(hex(0xE0A060)), DVec3::new(15.0, 0.01, 9.0), DQuat::IDENTITY, DVec3::new(0.5, 0.01, 0.5)),
     ];
 
     let directional_light = DirectionalLight {
         direction: DVec3::new(2.0, 4.0, 2.0).normalize(),
-        intensity: 1.0,
+        intensity: 0.0,
         colour: DVec3::ONE,
     };
 
     let lights = vec![
-        Light {
-            position: DVec3::new(-2.0, 3.0, -2.0),
-            intensity: 1.0,
-            colour: DVec3::ONE,
-        },
+        // Row A: lights the creature (0.001, 0.002, 0.004, 0.008)
+        Light { position: DVec3::new(-15.0, 2.5, -14.0), intensity: 0.011, colour: DVec3::ONE },
+        Light { position: DVec3::new(-5.0, 2.5, -14.0), intensity: 0.022, colour: DVec3::ONE },
+        Light { position: DVec3::new(5.0, 2.5, -14.0), intensity: 0.045, colour: DVec3::ONE },
+        Light { position: DVec3::new(15.0, 2.5, -14.0), intensity: 0.087, colour: DVec3::ONE },
+
+        // Row B: lights the player on the pad (0.01, 0.02, 0.04, 0.08)
+        Light { position: DVec3::new(-15.0, 2.5, 6.0), intensity: 0.12, colour: DVec3::ONE },
+        Light { position: DVec3::new(-5.0, 2.5, 6.0), intensity: 0.23, colour: DVec3::ONE },
+        Light { position: DVec3::new(5.0, 2.5, 6.0), intensity: 0.46, colour: DVec3::ONE },
+        Light { position: DVec3::new(15.0, 2.5, 6.0), intensity: 0.93, colour: DVec3::ONE },
     ];
 
     let mut scene = Scene { objects, lights, directional_light: Some(directional_light) };
@@ -159,12 +174,22 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut player = Player::new(
         entity_id_manager.next(),
-        DVec3::new(0.0, 0.0, 5.0),
+        DVec3::new(0.0, 0.0, 3.0),
         0.0, 0.0
     );
 
     let mut creatures = vec![
-        Creature::new(entity_id_manager.next(), Box::new(SimpleCreature::new()), &mut scene.objects, DVec3::new(0.0, 0.0, 0.0)),
+        // Row A: creature in different light (0.0, 0.15, 0.3, 0.6)
+        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(-15.0, 0.0, -17.0)),
+        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(-5.0, 0.0, -17.0)),
+        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(5.0, 0.0, -17.0)),
+        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(15.0, 0.0, -17.0)),
+
+        // Row B: player in different light (0.0, 0.15, 0.3, 0.6)
+        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(-15.0, 0.0, 18.5)),
+        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(-5.0, 0.0, 18.5)),
+        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(5.0, 0.0, 18.5)),
+        Creature::new(entity_id_manager.next(), Box::new(DebugCreature::new()), &mut scene.objects, DVec3::new(15.0, 0.0, 18.5)),
     ];
 
     let pathfinder = Pathfinder::build(&scene, DVec2::splat(-20.0), DVec2::splat(20.0), &creatures[0].hitbox());
@@ -228,7 +253,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         for creature in &mut creatures {
             let senses = Senses {
                 player_pos: player.position,
-                seen_by_player: player.can_see(creature.sight_targets(), creature.id, &scene, player_view_fov),
+                seen_by_player: player.can_see(creature.sight_targets(), creature.id, creature.motion.position, &scene, player_view_fov),
                 sees_player: creature.can_see_player(&player, &scene),
                 time,
                 dt,
@@ -236,6 +261,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             };
             creature.update(&mut scene, &senses);
             creature.draw_debug(&mut debug, senses.sees_player);
+
+            let sees = creature.visibility_of(player.sight_targets(), player.id, player.position, &scene);
+            let seen = player.visibility_of(
+                creature.sight_targets(), creature.id, creature.motion.position, &scene, player_view_fov,
+            );
+            creature.draw_sight_debug(&mut debug, sees, seen);
         }
 
         if debug.mode == DebugMode::PathNodes {

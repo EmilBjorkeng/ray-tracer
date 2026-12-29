@@ -9,6 +9,7 @@ use crate::physics::{self, Capsule, GRAVITY, MAX_SLOPE_COS, MAX_SUBSTEPS};
 use crate::pathfinding::{PathFollower, Pathfinder};
 use crate::body::{Body, BodyPlan, Pose};
 use crate::entity::EntityId;
+use crate::sight::{Eyesight, SightTarget, light_targets, visibility};
 
 #[allow(dead_code)]
 pub struct Senses<'a> {
@@ -44,6 +45,7 @@ pub trait CreatureKind {
     fn max_speed(&self) -> f64;
     fn view_range(&self) -> f64;
     fn fov(&self) -> f64;
+    fn eyesight(&self) -> Eyesight;
 }
 
 pub struct Creature {
@@ -84,7 +86,9 @@ impl Creature {
     pub fn update(&mut self, scene: &mut Scene, senses: &Senses) {
         self.step(scene, senses);
         self.animate(senses);
-        self.body.write(&mut scene.objects);
+        self.body.write(&mut scene.objects, self.motion.position);
+    
+        light_targets(self.body.sight_targets_mut(), self.motion.position, scene, |obj| obj.owner == Some(self.id));
     }
 
     pub fn step(&mut self, scene: &Scene, senses: &Senses) {
@@ -162,7 +166,7 @@ impl Creature {
         self.body.eye_position()
     }
 
-    pub fn sight_targets(&self) -> &[DVec3] {
+    pub fn sight_targets(&self) -> &[SightTarget] {
         self.body.sight_targets()
     }
 
@@ -170,22 +174,25 @@ impl Creature {
         DVec3::new(self.motion.yaw.sin(), 0.0, self.motion.yaw.cos())
     }
 
-    pub fn can_see_player(&self, player: &Player, scene: &Scene) -> bool {
+    pub fn visibility_of(&self, targets: &[SightTarget], owner: EntityId, owner_position: DVec3, scene: &Scene) -> f64 {
         let view = View {
             eye: self.body.eye_position(),
             forward: self.forward(),
             fov: self.kind.fov(),
             max_range: self.kind.view_range(),
         };
-        scene.any_visible(
-            &view,
-            player.sight_targets().iter().map(|&offset| player.position + offset),
-            |obj| obj.owner == Some(self.id) || obj.owner == Some(player.id),
-        )
+        visibility(&view, &self.kind.eyesight(), targets, owner_position, scene, |obj| {
+            obj.owner == Some(owner) || obj.owner == Some(self.id)
+        })
+    }
+
+    pub fn can_see_player(&self, player: &Player, scene: &Scene) -> bool {
+        self.visibility_of(player.sight_targets(), player.id, player.position, scene)
+            > self.kind.eyesight().threshold
     }
 
     pub fn draw_debug(&self, debug: &mut DebugDraw, sees_player: bool) {
-        self.body.draw_debug(debug);
+        self.body.draw_debug(debug, self.motion.position);
 
         // Eye and view direction (red while it sees the player)
         let colour = if sees_player { 0xFF0000 } else { 0x00FF00 };
@@ -208,5 +215,23 @@ impl Creature {
             debug.line(prev, wp, 0x0000FF);
             prev = wp;
         }
+    }
+
+    pub fn draw_sight_debug(&self, debug: &mut DebugDraw, sees: f64, seen: f64) {
+        let side = DVec3::new(self.motion.yaw.cos(), 0.0, -self.motion.yaw.sin());
+        let base = self.motion.position + DVec3::Y * 2.2;
+
+        Self::draw_bar(debug, base - side * 0.27, side, sees, self.kind.eyesight().threshold, 0xFF2020);
+        Self::draw_bar(debug, base + side * 0.27, side, seen, Eyesight::PLAYER.threshold, 0x2060FF);
+    }
+
+    fn draw_bar(debug: &mut DebugDraw, base: DVec3, side: DVec3, value: f64, threshold: f64, colour: u32) {
+        let top = base + DVec3::Y;
+        let filled = base + DVec3::Y * value;
+        debug.line(base, filled, colour);
+        debug.line(filled, top, 0x404040);
+
+        let mark = base + DVec3::Y * threshold;
+        debug.line(mark - side * 0.1, mark + side * 0.1, 0xFFFFFF);
     }
 }
