@@ -6,7 +6,6 @@ use std::ops::Range;
 use crate::ray::Ray;
 use crate::physics::{self, Capsule, MAX_SLOPE_COS};
 use crate::scene::{Scene, EPS};
-use crate::object::Object;
 use crate::debug::DebugDraw;
 
 const GRID_SPACING: f64 = 0.5;
@@ -37,14 +36,8 @@ pub struct Pathfinder {
 
 impl Pathfinder {
     pub fn build(scene: &Scene, min: DVec2, max: DVec2, capsule: &Capsule) -> Self {
-        let mut top = -f64::INFINITY;
-        for obj in &scene.objects {
-            if obj.bounds().max.y > top {
-                top = obj.bounds().max.y;
-            }
-        }
-
-        let statics: Vec<&Object> = scene.objects.iter().filter(|o| o.owner.is_none()).collect();
+        let top = scene.static_bvh.as_ref()
+            .map_or(f64::NEG_INFINITY, |bvh| bvh.bounds().max.y + 1.0);
         let size = ((max - min) / GRID_SPACING).ceil().as_ivec2();
 
         let mut nodes = Vec::new();
@@ -58,7 +51,14 @@ impl Pathfinder {
                 for (y, cos_slope) in surfaces_at(scene, xz, top) {
                     let lift = capsule.radius * (1.0 / cos_slope - 1.0) + GROUND_CLEARANCE;
                     let pos = DVec3::new(xz.x, y + lift, xz.y);
-                    let blocked = statics.iter().any(|obj| physics::capsule_overlap(capsule, pos, obj).is_some());
+
+                    let mut blocked = false;
+                    if let Some(bvh) = &scene.static_bvh {
+                        bvh.for_each_overlap(&capsule.bounds(pos), |i| {
+                            blocked = blocked
+                                || physics::capsule_overlap(capsule, pos, &scene.static_objects[i]).is_some();
+                        });
+                    }
 
                     if !blocked {
                         nodes.push(Node { pos: DVec3::new(xz.x, y, xz.y), cell, cos_slope });
@@ -96,7 +96,7 @@ impl Pathfinder {
         let rise = nb.pos.y - na.pos.y;
         let run = DVec2::new(nb.pos.x - na.pos.x, nb.pos.z - na.pos.z).length();
         let cos = na.cos_slope.min(nb.cos_slope);
-        let tan = (1.0 - cos * cos).sqrt() / cos;
+        let tan = (1.0 - cos * cos).max(0.0).sqrt() / cos;
         let allowed = self.step_height + run * tan;
 
         (rise <= allowed) && -rise <= MAX_DROP.max(allowed)

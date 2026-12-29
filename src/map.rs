@@ -71,7 +71,7 @@ pub fn reload_map(
     *creatures = map.creatures
         .iter()
         .map(|def| Creature::new(
-            entity_id_manager.next(), def.name.clone(), def.kind.build(), &mut scene.objects, def.position,
+            entity_id_manager.next(), def.name.clone(), def.kind.build(), &mut scene.dynamic_objects, def.position,
         ))
         .collect();
 
@@ -104,11 +104,14 @@ impl Map {
     }
 
     pub fn to_scene(&self) -> Result<Scene, MapError> {
-        Ok(Scene {
-            objects: self.objects.iter().map(ObjectDef::build).collect::<Result<_, _>>()?,
-            lights: self.lights.iter().map(LightDef::build).collect(),
-            directional_light: self.sun.as_ref().map(SunDef::build),
-        })
+        let static_objects = self.objects.iter().map(ObjectDef::build).collect::<Result<_, _>>()?;
+
+        Ok(Scene::new(
+            static_objects,
+            Vec::new(), // No dynamic objects yet
+            self.lights.iter().map(LightDef::build).collect(),
+            self.sun.as_ref().map(SunDef::build),
+        ))
     }
 }
 

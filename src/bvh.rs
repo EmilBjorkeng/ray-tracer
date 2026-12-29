@@ -106,6 +106,60 @@ impl Bvh {
         }
         best
     }
+
+    pub fn any_hit(&self, ray: &Ray, t_min: f64, t_max: f64, mut test: impl FnMut(usize) -> bool) -> bool {
+        let inv_dir = ray.direction.recip();
+        let mut stack = [0u32; STACK_SIZE];
+        let mut sp = 1;
+
+        while sp > 0 {
+            sp -= 1;
+            let node = &self.nodes[stack[sp] as usize];
+            if !hit_box(&node.bounds, ray.origin, inv_dir, t_min, t_max) {
+                continue;
+            }
+            match node.kind {
+                Kind::Leaf { start, count } => {
+                    for &i in &self.indices[start as usize..(start + count) as usize] {
+                        if test(i as usize) {
+                            return true;
+                        }
+                    }
+                }
+                Kind::Interior { left, right } => {
+                    stack[sp] = left;
+                    stack[sp + 1] = right;
+                    sp += 2;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn for_each_overlap(&self, query: &Aabb, mut visit: impl FnMut(usize)) {
+        let mut stack = [0u32; STACK_SIZE];
+        let mut sp = 1;
+
+        while sp > 0 {
+            sp -= 1;
+            let node = &self.nodes[stack[sp] as usize];
+            if !node.bounds.overlaps(query) {
+                continue;
+            }
+            match node.kind {
+                Kind::Leaf { start, count } => {
+                    for &i in &self.indices[start as usize..(start + count) as usize] {
+                        visit(i as usize);
+                    }
+                }
+                Kind::Interior { left, right } => {
+                    stack[sp] = left;
+                    stack[sp + 1] = right;
+                    sp += 2;
+                }
+            }
+        }
+    }
 }
 
 fn build_node(nodes: &mut Vec<Node>, prim_bounds: &[Aabb], centroids: &[DVec3], indices: &mut [u32], start: usize, end: usize) -> u32 {

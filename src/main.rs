@@ -116,7 +116,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut creatures: Vec<Creature> = map.creatures
         .iter()
         .map(|def| Creature::new(
-            entity_id_manager.next(), def.name.clone(), def.kind.build(), &mut scene.objects, def.position,
+            entity_id_manager.next(), def.name.clone(), def.kind.build(), &mut scene.dynamic_objects, def.position,
         ))
         .collect();
 
@@ -131,9 +131,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
 
     while window.is_open() && !window.is_key_down(Key::Escape) {
-        let dt = last.elapsed().as_secs_f64().min(0.1);
-        last = Instant::now();
-        fps_counter.update(dt);
+        let now = Instant::now();
+        let real_dt = now.duration_since(last).as_secs_f64();
+        last = now;
+
+        fps_counter.update(real_dt);
+        let dt = real_dt.min(0.1);
         let time = start.elapsed().as_secs_f64();
 
         let typed = typed_chars.take();

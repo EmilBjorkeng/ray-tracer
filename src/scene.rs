@@ -3,8 +3,9 @@ use glam::DVec3;
 use crate::object::{Object, Visibility};
 use crate::light::{DirectionalLight, Light};
 use crate::ray::Ray;
-use crate::geometry::SurfaceHit;
+use crate::geometry::{Aabb, SurfaceHit};
 use crate::sky::ambient;
+use crate::bvh::Bvh;
 
 pub const EPS: f64 = 1e-6;
 
@@ -16,19 +17,47 @@ pub struct View {
 }
 
 pub struct Scene {
-    pub objects: Vec<Object>,
+    pub static_objects: Vec<Object>,
+    pub static_bvh: Option<Bvh>,
+    pub dynamic_objects: Vec<Object>,
     pub lights: Vec<Light>,
     pub directional_light: Option<DirectionalLight>,
 }
 
 impl Scene {
+    pub fn new(
+        static_objects: Vec<Object>,
+        dynamic_objects: Vec<Object>,
+        lights: Vec<Light>,
+        directional_light: Option<DirectionalLight>,
+    ) -> Self {
+        let bounds: Vec<Aabb> = static_objects.iter().map(|obj| obj.bounds()).collect();
+        let static_bvh = (!bounds.is_empty()).then(|| Bvh::build(&bounds));
+        Self { static_objects, static_bvh, dynamic_objects, lights, directional_light }
+    }
+
     pub fn closest_hit_filtered(&self, ray: &Ray, t_min: f64, t_max: f64, skip: impl Fn(&Object) -> bool) -> Option<(SurfaceHit, &Object)> {
         let mut closest = t_max;
         let mut best = None;
-        for obj in self.objects.iter().filter(|o| !skip(o)) {
+
+        for obj in self.dynamic_objects.iter().filter(|obj| !skip(obj)) {
             if let Some(hit) = obj.intersect(ray, t_min, closest) {
                 closest = hit.t;
                 best = Some((hit, obj));
+            }
+        }
+
+        if let Some(bvh) = &self.static_bvh {
+            let found = bvh.intersect(ray, t_min, closest, |i, limit| {
+                let obj = &self.static_objects[i];
+                if skip(obj) {
+                    return None;
+                }
+                let hit = obj.intersect(ray, t_min, limit)?;
+                Some((hit.t, (hit, obj)))
+            });
+            if let Some((_, pair)) = found {
+                best = Some(pair);
             }
         }
         best
@@ -39,13 +68,14 @@ impl Scene {
     }
 
     pub fn any_hit_filtered(&self, ray: &Ray, t_min: f64, t_max: f64, skip: impl Fn(&Object) -> bool) -> bool {
-        self.objects
-            .iter()
-            .filter(|obj| !skip(obj))
-            .any(|obj| obj.intersect(ray, t_min, t_max).is_some())
+        let blocks = |obj: &Object| !skip(obj) && obj.intersect(ray, t_min, t_max).is_some();
+
+        self.dynamic_objects.iter().any(|obj| blocks(obj))
+            || self.static_bvh.as_ref().is_some_and(|bvh| {
+                bvh.any_hit(ray, t_min, t_max, |i| blocks(&self.static_objects[i]))
+            })
     }
 
-    #[allow(dead_code)]
     pub fn any_hit(&self, ray: &Ray, t_min: f64, t_max: f64, mask: Visibility) -> bool {
         self.any_hit_filtered(ray, t_min, t_max, |obj| !obj.visibility.intersects(mask))
     }

@@ -89,12 +89,14 @@ pub fn resolve_collisions(scene: &Scene, capsule: &Capsule, position: &mut DVec3
 
     for _ in 0..4 {
         let mut pushed = false;
-        for obj in &scene.objects {
+        let query = capsule.bounds(*position);
+
+        let mut resolve = |obj: &Object| {
             if skip(obj) {
-                continue;
+                return;
             }
             let Some((s, c)) = capsule_overlap(capsule, *position, obj) else {
-                continue;
+                return;
             };
 
             let offset = s - c;
@@ -106,7 +108,15 @@ pub fn resolve_collisions(scene: &Scene, capsule: &Capsule, position: &mut DVec3
                 }
                 pushed = true;
             }
+        };
+
+        if let Some(bvh) = &scene.static_bvh {
+            bvh.for_each_overlap(&query, |i| resolve(&scene.static_objects[i]));
         }
+        for obj in &scene.dynamic_objects {
+            resolve(obj);
+        }
+
         if !pushed {
             break;
         }

@@ -91,7 +91,7 @@ impl Creature {
     pub fn update(&mut self, scene: &mut Scene, senses: &Senses) {
         self.step(scene, senses);
         self.animate(senses);
-        self.body.write(&mut scene.objects, self.motion.position);
+        self.body.write(&mut scene.dynamic_objects, self.motion.position);
     
         light_targets(self.body.sight_targets_mut(), self.motion.position, scene, |obj| obj.owner == Some(self.id));
     }
