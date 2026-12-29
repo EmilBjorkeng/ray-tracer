@@ -118,7 +118,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut player = map.player.build(entity_id_manager.next());
     let mut creatures: Vec<Creature> = map.creatures
         .iter()
-        .map(|def| Creature::new(entity_id_manager.next(), def.kind.build(), &mut scene.objects, def.position))
+        .map(|def| Creature::new(
+            entity_id_manager.next(), def.name.clone(), def.kind.build(), &mut scene.objects, def.position,
+        ))
         .collect();
 
     let mut pathfinder = Pathfinder::build(&scene, DVec2::splat(-20.0), DVec2::splat(20.0), &creatures[0].hitbox());

@@ -41,6 +41,7 @@ pub trait CreatureKind {
     fn think(&mut self, motion: &Motion, current_intent: &Intent, senses: &Senses) -> Intent;
     fn animate(&mut self, motion: &Motion, senses: &Senses, pose: &mut Pose);
 
+    fn name(&self) -> &'static str;
     fn hitbox(&self) -> Capsule;
     fn max_speed(&self) -> f64;
     fn view_range(&self) -> f64;
@@ -50,6 +51,7 @@ pub trait CreatureKind {
 
 pub struct Creature {
     pub id: EntityId,
+    pub name: String,
     kind: Box<dyn CreatureKind>,
     body: Body,
     pub motion: Motion,
@@ -60,12 +62,13 @@ pub struct Creature {
 impl Creature {
     const TURN_SHARPNESS: f64 = 10.0;
 
-    pub fn new(id: EntityId, mut kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, position: DVec3) -> Self {
+    pub fn new(id: EntityId, name: Option<String>, mut kind: Box<dyn CreatureKind>, objects: &mut Vec<Object>, position: DVec3) -> Self {
+        let name = name.unwrap_or_else(|| format!("{}_{id}", kind.name()));
         let plan = kind.build();
         let body = Body::new(id, plan, objects, position);
 
         Creature {
-            id, kind, body,
+            id, name, kind, body,
             motion: Motion {
                 position,
                 velocity: DVec3::ZERO,

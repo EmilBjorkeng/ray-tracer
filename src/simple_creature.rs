@@ -130,6 +130,10 @@ impl CreatureKind for SimpleCreature {
         }
     }
 
+    fn name(&self) -> &'static str {
+        "simple"
+    }
+
     fn hitbox(&self) -> Capsule {
         Capsule { radius: 0.25, height: 1.8 }
     }

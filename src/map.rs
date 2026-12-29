@@ -63,7 +63,9 @@ pub fn reload_map(
     *player = map.player.build(player.id);
     *creatures = map.creatures
         .iter()
-        .map(|def| Creature::new(entity_id_manager.next(), def.kind.build(), &mut scene.objects, def.position))
+        .map(|def| Creature::new(
+            entity_id_manager.next(), def.name.clone(), def.kind.build(), &mut scene.objects, def.position,
+        ))
         .collect();
 
     let capsule = creatures
@@ -191,6 +193,7 @@ impl PlayerDef {
 #[derive(Deserialize)]
 pub struct CreatureDef {
     pub kind: CreatureKindDef,
+    pub name: Option<String>,
     pub position: DVec3,
 }
 

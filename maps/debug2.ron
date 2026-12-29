@@ -42,7 +42,7 @@
     ],
 
     creatures: [
-        (kind: Simple, position: (0.0, 0.0, 0.0)),
+        (kind: Simple, name: Some("Bob"), position: (0.0, 0.0, 0.0)),
         (kind: Simple, position: (10.0, 0.0, 10.0)),
         (kind: Simple, position: (-4.0, 0.0, -11.0)),
     ],

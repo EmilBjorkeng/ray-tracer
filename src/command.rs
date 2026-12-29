@@ -19,9 +19,8 @@ clear                   clear the console
 tp [id] <x> <y> <z>     teleport to a position
 tpr [id] <x> <y> <z>    teleport relative to you
 map <name>              load a map
-debug [mode]            toggle, or set: off, stats, creatures, nodes, grid (0-4)
-getpos <id>             show the position of an entity
-getvel <id>             show the velocity of an entity";
+entities                list all entities and their ids
+debug [mode]            toggle, or set: off, stats, creatures, nodes, grid (0-4)";
 
 pub struct CommandContext<'a> {
     pub console: &'a mut Console,
@@ -52,9 +51,8 @@ pub enum Command {
     Teleport { id: Option<EntityId>, x: f64, y: f64, z: f64 },
     TeleportRelative { id: Option<EntityId>, dx: f64, dy: f64, dz: f64 },
     Map { name: String },
+    Entities,
     Debug(Option<DebugMode>),
-    GetPosition(EntityId),
-    GetVelocity(EntityId),
 }
 
 impl FromStr for Command {
@@ -89,6 +87,10 @@ impl FromStr for Command {
             ["map", name] => Ok(Command::Map { name: name.to_string() }),
             ["map", ..] => Err("usage: map <name>".into()),
 
+            // List entities
+            ["entities"] => Ok(Command::Entities),
+            ["entities", ..] => Err("usage: entities".into()),
+
             // Debug
             ["debug"] => Ok(Command::Debug(None)),
             ["debug", "0" | "off"] => Ok(Command::Debug(Some(DebugMode::Off))),
@@ -97,12 +99,6 @@ impl FromStr for Command {
             ["debug", "3" | "nodes"] => Ok(Command::Debug(Some(DebugMode::PathNodes))),
             ["debug", "4" | "grid"] => Ok(Command::Debug(Some(DebugMode::PathGrid))),
             ["debug", ..] => Err(DEBUG_USAGE.into()),
-
-            // Get info
-            ["getpos", id] => Ok(Command::GetPosition(parse_id(id)?)),
-            ["getpos", ..] => Err("usage: getpos <id>".into()),
-            ["getvel", id] => Ok(Command::GetVelocity(parse_id(id)?)),
-            ["getvel", ..] => Err("usage: getvel <id>".into()),
 
             _ => Err(format!("unknown command: {line} (try help)")),
         }
@@ -157,6 +153,15 @@ impl Command {
                 };
                 ctx.console.print(&message);
             }
+            Command::Entities => {
+                let p = ctx.player.position;
+                let mut lines = vec![format!("{}: player ({:.1} {:.1} {:.1})", ctx.player.id, p.x, p.y, p.z)];
+                for creature in ctx.creatures.iter() {
+                    let p = creature.motion.position;
+                    lines.push(format!("{}: {} ({:.1} {:.1} {:.1})", creature.id, creature.name, p.x, p.y, p.z));
+                }
+                ctx.console.print(&lines.join("\n"));
+            }
             Command::Debug(mode) => {
                 let mode = mode.unwrap_or(match ctx.debug.mode {
                     DebugMode::Off => DebugMode::Stats,
@@ -166,30 +171,7 @@ impl Command {
                 ctx.debug.mode = mode;
                 ctx.console.print(&format!("debug mode: {mode:?}"));
             }
-            Command::GetPosition(id) => {
-                let position = if ctx.player.id == id {
-                    Some(ctx.player.position)
-                } else {
-                    ctx.creatures.iter().find(|c| c.id == id).map(|c| c.motion.position)
-                };
-                print_vector(ctx.console, id, position);
-            }
-            Command::GetVelocity(id) => {
-                let velocity = if ctx.player.id == id {
-                    Some(ctx.player.velocity)
-                } else {
-                    ctx.creatures.iter().find(|c| c.id == id).map(|c| c.motion.velocity)
-                };
-                print_vector(ctx.console, id, velocity);
-            }
         }
-    }
-}
-
-fn print_vector(console: &mut Console, id: EntityId, value: Option<DVec3>) {
-    match value {
-        Some(v) => console.print(&format!("{:.1} {:.1} {:.1}", v.x, v.y, v.z)),
-        None => console.print(&format!("no entity with the id {id}")),
     }
 }
 
