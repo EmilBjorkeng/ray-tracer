@@ -6,7 +6,7 @@ use crate::creature::Creature;
 use crate::debug::DebugDraw;
 use crate::player::Player;
 use crate::debug::DebugMode;
-use crate::map::reload_map;
+use crate::map::{MapError, reload_map, available_maps, MAP_DIR};
 use crate::scene::Scene;
 use crate::pathfinding::Pathfinder;
 use crate::entity::{EntityId, EntityIdManager};
@@ -139,14 +139,23 @@ impl Command {
                 }
             }
             Command::Map { name } => {
-                let path = format!("maps/{name}.ron");
+                let path = format!("{MAP_DIR}/{name}.ron");
                 let result = reload_map(
                     &path, ctx.scene, ctx.player, ctx.creatures, ctx.pathfinder, ctx.entity_id_manager,
                 );
-                match result {
-                    Ok(()) => ctx.console.print(&format!("loaded map: {name}")),
-                    Err(e) => ctx.console.print(&format!("could not load map: {e}")),
-                }
+                let message = match result {
+                    Ok(()) => format!("loaded map: {name}"),
+                    Err(MapError::NotFound(_)) => {
+                        let maps = available_maps();
+                        if maps.is_empty() {
+                            format!("no maps found in the {MAP_DIR} folder")
+                        } else {
+                            format!("no map named \"{name}\", available: {}", maps.join(", "))
+                        }
+                    }
+                    Err(e) => format!("could not load map: {e}"),
+                };
+                ctx.console.print(&message);
             }
             Command::Debug(mode) => {
                 let mode = mode.unwrap_or(match ctx.debug.mode {

@@ -1,6 +1,7 @@
-use std::error::Error;
+use std::io::ErrorKind;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::fmt;
 
 use glam::{DQuat, DVec3, EulerRot, DVec2};
 use serde::Deserialize;
@@ -17,6 +18,37 @@ use crate::player::Player;
 use crate::simple_creature::SimpleCreature;
 use crate::pathfinding::Pathfinder;
 
+pub const MAP_DIR: &str = "maps";
+
+#[derive(Debug)]
+pub enum MapError {
+    NotFound(PathBuf),
+    Invalid(String),
+}
+
+impl fmt::Display for MapError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            MapError::NotFound(path) => write!(f, "map file not found: {}", path.display()),
+            MapError::Invalid(message) => write!(f, "{message}"),
+        }
+    }
+}
+
+pub fn available_maps() -> Vec<String> {
+    let Ok(entries) = fs::read_dir(MAP_DIR) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "ron"))
+        .filter_map(|path| Some(path.file_stem()?.to_str()?.to_string()))
+        .collect();
+    names.sort();
+    names
+}
+
 pub fn reload_map(
     path: &str,
     scene: &mut Scene,
@@ -24,7 +56,7 @@ pub fn reload_map(
     creatures: &mut Vec<Creature>,
     pathfinder: &mut Pathfinder,
     entity_id_manager: &mut EntityIdManager,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<(), MapError> {
     let map = Map::load(path)?;
 
     *scene = map.to_scene();
@@ -53,11 +85,13 @@ pub struct Map {
 }
 
 impl Map {
-    pub fn load(path: impl AsRef<Path>) -> Result<Self, Box<dyn Error>> {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, MapError> {
         let path = path.as_ref();
-        let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let file = ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(file)
+        let text = fs::read_to_string(path).map_err(|e| match e.kind() {
+            ErrorKind::NotFound => MapError::NotFound(path.to_path_buf()),
+            _ => MapError::Invalid(format!("{}: {e}", path.display())),
+        })?;
+        ron::from_str(&text).map_err(|e| MapError::Invalid(format!("{}: {e}", path.display())))
     }
 
     pub fn to_scene(&self) -> Scene {
