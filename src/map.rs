@@ -59,6 +59,8 @@ pub fn reload_map(
 ) -> Result<(), MapError> {
     let map = Map::load(path)?;
 
+    entity_id_manager.release_all_except(&[player.id]);
+
     *scene = map.to_scene();
     *player = map.player.build(player.id);
     *creatures = map.creatures

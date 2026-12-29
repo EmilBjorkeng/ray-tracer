@@ -1,6 +1,7 @@
 use std::num::ParseIntError;
 use std::str::FromStr;
 use std::fmt;
+use std::sync::Mutex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EntityId(u32);
@@ -19,6 +20,12 @@ impl fmt::Display for EntityId {
     }
 }
 
+static USED_IDS: Mutex<Vec<EntityId>> = Mutex::new(Vec::new());
+
+pub fn used_ids() -> Vec<EntityId> {
+    USED_IDS.lock().unwrap().clone()
+}
+
 #[derive(Default)]
 pub struct EntityIdManager {
     next: u32,
@@ -28,9 +35,20 @@ impl EntityIdManager {
     pub fn new() -> Self {
         EntityIdManager { next: 0 }
     }
+
     pub fn next(&mut self) -> EntityId {
         let id = EntityId(self.next);
         self.next += 1;
+        USED_IDS.lock().unwrap().push(id);
         id
+    }
+
+    #[allow(dead_code)]
+    pub fn release(&mut self, id: EntityId) {
+        USED_IDS.lock().unwrap().retain(|&used| used != id);
+    }
+
+    pub fn release_all_except(&mut self, keep: &[EntityId]) {
+        USED_IDS.lock().unwrap().retain(|id| keep.contains(id));
     }
 }

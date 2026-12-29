@@ -29,6 +29,7 @@ pub struct Console {
     command_history: Vec<String>,
     history_cursor: Option<usize>,
     suggestion: Vec<String>,
+    hint: Option<&'static str>,
 }
 
 impl Console {
@@ -69,6 +70,8 @@ impl Console {
         let mut command = None;
         for key in window.get_keys_pressed(KeyRepeat::Yes) {
             self.suggestion.clear();
+            self.hint = None;
+
             match key {
                 Key::Left => self.input.left(),
                 Key::Right => self.input.right(),
@@ -79,7 +82,11 @@ impl Console {
                 Key::Up => self.history_up(),
                 Key::Down => self.history_down(),
                 Key::Tab => self.autocomplete(),
-                Key::Enter | Key::NumPadEnter => command = command.or(self.submit()),
+                Key::Enter | Key::NumPadEnter => {
+                    if command.is_none() {
+                        command = self.submit();
+                    }
+                }
                 _ => {}
             }
         }
@@ -96,6 +103,7 @@ impl Console {
         }
 
         self.suggestion = completion.options;
+        self.hint = completion.hint;
     }
 
     pub fn draw(&self, overlay: &mut Overlay) {
@@ -135,7 +143,11 @@ impl Console {
 
         // Suggestion menu
         if !self.suggestion.is_empty() {
-            let text = self.suggestion.join("  ");
+            let options = self.suggestion.join("  ");
+            let text = match self.hint {
+                Some(hint) => format!("{hint}  {options}"),
+                None => options,
+            };
             let lines = wrap(&text, columns);
 
             let menu_size = USizeVec2::new(panel.x, PADDING * 2 + lines.len() * LINE_STEP);
