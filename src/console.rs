@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 
 pub mod command;
 pub mod text_input;
+pub mod completion;
 
 use glam::{IVec2, USizeVec2};
 use minifb::{Key, KeyRepeat, Window};
@@ -9,6 +10,7 @@ use minifb::{Key, KeyRepeat, Window};
 use crate::console::command::Command;
 use crate::overlay::{Anchor, Overlay, TextStyle, GLYPH_SIZE, LINE_HEIGHT};
 use crate::console::text_input::TextInput;
+use crate::console::completion::complete;
 
 const MAX_OUTPUT_LINES: usize = 500;
 const PADDING: usize = 4;
@@ -26,6 +28,7 @@ pub struct Console {
     output: VecDeque<String>,
     command_history: Vec<String>,
     history_cursor: Option<usize>,
+    suggestion: Vec<String>,
 }
 
 impl Console {
@@ -65,6 +68,7 @@ impl Console {
 
         let mut command = None;
         for key in window.get_keys_pressed(KeyRepeat::Yes) {
+            self.suggestion.clear();
             match key {
                 Key::Left => self.input.left(),
                 Key::Right => self.input.right(),
@@ -74,11 +78,24 @@ impl Console {
                 Key::Delete => self.input.delete(),
                 Key::Up => self.history_up(),
                 Key::Down => self.history_down(),
+                Key::Tab => self.autocomplete(),
                 Key::Enter | Key::NumPadEnter => command = command.or(self.submit()),
                 _ => {}
             }
         }
         command
+    }
+
+    fn autocomplete(&mut self) {
+        let typed = self.input.before_cursor();
+        let completion = complete(typed);
+        let rest = completion.line.strip_prefix(typed).unwrap_or("");
+
+        for c in rest.chars() {
+            self.input.insert(c);
+        }
+
+        self.suggestion = completion.options;
     }
 
     pub fn draw(&self, overlay: &mut Overlay) {
@@ -115,6 +132,20 @@ impl Console {
         let caret_x = PADDING + (PROMPT.len() + caret) * CHAR_WIDTH;
         let caret_size = USizeVec2::new(SCALE, GLYPH_SIZE * SCALE);
         overlay.rect(Anchor::TopLeft, at(caret_x, input_y), caret_size, 0xFFFFFF, 255);
+
+        // Suggestion menu
+        if !self.suggestion.is_empty() {
+            let text = self.suggestion.join("  ");
+            let lines = wrap(&text, columns);
+
+            let menu_size = USizeVec2::new(panel.x, PADDING * 2 + lines.len() * LINE_STEP);
+            overlay.rect(Anchor::TopLeft, at(0, panel.y), menu_size, 0x000000, 180);
+
+            for (row, line) in lines.iter().enumerate() {
+                let offset = at(PADDING, panel.y + PADDING + row * LINE_STEP);
+                overlay.text(Anchor::TopLeft, offset, *line, style);
+            }
+        }
     }
 
     fn submit(&mut self) -> Option<Command> {

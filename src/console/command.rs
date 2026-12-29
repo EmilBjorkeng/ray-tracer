@@ -44,6 +44,10 @@ impl CommandContext<'_> {
     }
 }
 
+// Suggestions
+pub const COMMANDS: &[&str] = &["clear", "debug", "entities", "help", "map", "tp", "tpr"];
+pub const DEBUG_MODES: &[&str] = &["creatures", "grid", "nodes", "off", "stats"];
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Help,

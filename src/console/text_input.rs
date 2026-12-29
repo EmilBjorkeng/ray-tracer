@@ -90,4 +90,8 @@ impl TextInput {
         let text = self.text.chars().skip(start).take(max_chars).collect();
         (text, column - start)
     }
+
+    pub fn before_cursor(&self) -> &str {
+        &self.text[..self.cursor]
+    }
 }
