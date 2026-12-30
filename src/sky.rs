@@ -19,6 +19,12 @@ pub fn ambient(light: Option<&DirectionalLight>) -> f64 {
     NIGHT_AMBIENT + (DAY_AMBIENT - NIGHT_AMBIENT) * day_amount(light)
 }
 
+pub fn ambient_colour(light: Option<&DirectionalLight>) -> DVec3 {
+    let sky = day_gradient(DVec3::new(0.0, 0.5, 0.0));
+    let brightness = sky.dot(DVec3::new(0.2126, 0.7152, 0.0722));
+    sky / brightness * ambient(light)
+}
+
 pub fn sky(dir: DVec3, light: Option<&DirectionalLight>) -> DVec3 {
     let dir = dir.normalize();
     let day = day_amount(light);
