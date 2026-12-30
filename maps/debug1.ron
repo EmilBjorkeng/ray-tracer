@@ -1,4 +1,10 @@
 (
+    player: (
+        position: (0.0, 0.0, 5.0),
+        yaw: 0.0,
+        pitch: 0.0,
+    ),
+
     sun: Some((
         direction: (2.0, 4.0, 2.0),
         intensity: 0.8,
@@ -46,12 +52,6 @@
         (geometry: Cube, material: Solid(0xB0B0E0), position: (16.2, 0.5, 15.5), scale: (2.8, 0.5, 3.5)),
         (geometry: Cube, material: Solid(0xD6C4A8), position: (6.03638, 0.354479, 15.5), rotation: (0.0, 0.0, 14.036), scale: (2.061553, 0.15, 1.5)),
     ],
-
-    player: (
-        position: (0.0, 0.0, 5.0),
-        yaw: 0.0,
-        pitch: 0.0,
-    ),
 
     creatures: [
         (kind: Simple, position: (0.0, 0.0, 0.0)),
