@@ -74,6 +74,15 @@ impl Player {
         self.velocity.y += Self::JUMP_SPEED;
     }
 
+    pub fn fly(&mut self, input: DVec2, vertical: f64, speed: f64, dt: f64) {
+        let direction = self.forward() * input.y
+            + self.right() * input.x
+            + DVec3::Y * vertical;
+
+        self.position += direction.normalize_or_zero() * speed * dt;
+        self.velocity = DVec3::ZERO;
+    }
+
     pub fn update(&mut self, scene: &Scene, creatures: &[(DVec3, Capsule)], dt: f64) {
         self.velocity.y -= GRAVITY * dt;
         self.velocity = physics::apply_drag(self.velocity, Self::DRAG, dt);
@@ -113,12 +122,20 @@ impl Player {
         light_targets(&mut self.sight_targets, self.position, scene, |obj| obj.owner == Some(self.id));
     }
 
+    pub fn update_sight_targets(&mut self, scene: &Scene) {
+        light_targets(&mut self.sight_targets, self.position, scene, |obj| obj.owner == Some(self.id));
+    }
+
     pub fn forward(&self) -> DVec3 {
         DVec3::new(
             self.pitch.cos() * self.yaw.sin(),
             self.pitch.sin(),
             -self.pitch.cos() * self.yaw.cos(),
         )
+    }
+
+    pub fn right(&self) -> DVec3 {
+        DVec3::new(self.yaw.cos(), 0.0, self.yaw.sin())
     }
 
     pub fn camera(&self, half_w: f64, half_h: f64) -> Camera {

@@ -6,6 +6,7 @@ use crate::scene::{Scene, EPS};
 use crate::material::linear_to_srgb;
 use crate::sky::{sky, ambient};
 use crate::object::Visibility;
+use crate::console::command::Cheats;
 
 const MAX_DEPTH: u32 = 16;
 
@@ -30,7 +31,7 @@ fn schlick(cos_theta: f64, f0: DVec3, f90: f64) -> DVec3 {
     f0 + (DVec3::splat(f90) - f0) * (1.0 - cos_theta).powi(5)
 }
 
-fn trace_ray(scene: &Scene, ray: &Ray, mask: Visibility, depth: u32) -> DVec3 {
+fn trace_ray(scene: &Scene, cheats: &Cheats, ray: &Ray, mask: Visibility, depth: u32) -> DVec3 {
     if depth == 0 {
         return DVec3::ZERO;
     }
@@ -45,34 +46,40 @@ fn trace_ray(scene: &Scene, ray: &Ray, mask: Visibility, depth: u32) -> DVec3 {
 
     let albedo = mat.albedo(hit.uv);
 
-    let mut direct = DVec3::ZERO;
-    if mat.metallic < 1.0 {
-        // Directional light (sun)
-        if let Some(directional_light) = &scene.directional_light {
-            direct += scene.light_contribution(
-                p, n, directional_light.direction,
-                f64::INFINITY,
-                directional_light.intensity * directional_light.colour,
-            );
+    let diffuse;
+    if !cheats.fullbright {
+        let mut direct = DVec3::ZERO;
+        if mat.metallic < 1.0 {
+            // Directional light (sun)
+            if let Some(directional_light) = &scene.directional_light {
+                direct += scene.light_contribution(
+                    p, n, directional_light.direction,
+                    f64::INFINITY,
+                    directional_light.intensity * directional_light.colour,
+                );
+            }
+
+            // Point lights
+            for light in &scene.lights {
+                let to_light = light.position - p;
+                let dist = to_light.length();
+                let falloff = 1.0 / (dist * dist);
+
+                direct += scene.light_contribution(
+                    p, n, to_light / dist,
+                    dist - EPS,
+                    light.intensity * falloff * light.colour,
+                );
+            }
         }
 
-        // Point lights
-        for light in &scene.lights {
-            let to_light = light.position - p;
-            let dist = to_light.length();
-            let falloff = 1.0 / (dist * dist);
-
-            direct += scene.light_contribution(
-                p, n, to_light / dist,
-                dist - EPS,
-                light.intensity * falloff * light.colour,
-            );
-        }
+        let ambient = ambient(scene.directional_light.as_ref());
+        let lit = ambient + (1.0 - ambient) * direct;
+        diffuse = albedo * (1.0 - mat.metallic) * lit;
     }
-
-    let ambient = ambient(scene.directional_light.as_ref());
-    let lit = ambient + (1.0 - ambient) * direct;
-    let diffuse = albedo * (1.0 - mat.metallic) * lit;
+    else {
+        diffuse = albedo * (1.0 - mat.metallic);
+    }
 
     if mat.metallic == 0.0 && mat.specular == 0.0 {
         return diffuse;
@@ -86,12 +93,12 @@ fn trace_ray(scene: &Scene, ray: &Ray, mask: Visibility, depth: u32) -> DVec3 {
     let f = schlick(cos_theta, f0, f90);
 
     let r = reflect(d, n);
-    let reflected = trace_ray(scene, &Ray { origin: p, direction: r }, Visibility::REFLECTION, depth - 1);
+    let reflected = trace_ray(scene, cheats, &Ray { origin: p, direction: r }, Visibility::REFLECTION, depth - 1);
 
     (DVec3::ONE - f) * diffuse + f * reflected
 }
 
-pub fn render(buffer: &mut [u32], width: usize, height: usize, camera: &Camera, scene: &Scene) {
+pub fn render(buffer: &mut [u32], width: usize, height: usize, camera: &Camera, scene: &Scene, cheats: &Cheats) {
     buffer
         .par_chunks_mut(width)
         .enumerate()
@@ -104,7 +111,7 @@ pub fn render(buffer: &mut [u32], width: usize, height: usize, camera: &Camera, 
                 let dir = camera.cam_to_world.transform_vector3(dir_cam).normalize();
 
                 let ray = Ray { origin: camera.pos, direction: dir };
-                *pixel = to_u32(trace_ray(scene, &ray, Visibility::DIRECT, MAX_DEPTH));
+                *pixel = to_u32(trace_ray(scene, cheats, &ray, Visibility::DIRECT, MAX_DEPTH));
             }
         });
 }

@@ -37,7 +37,7 @@ use crate::debug::{DebugDraw, DebugFlags};
 use crate::physics::Capsule;
 use crate::pathfinding::Pathfinder;
 use crate::console::Console;
-use crate::console::command::CommandContext;
+use crate::console::command::{CommandContext, Cheats};
 use crate::console::text_input::TypedChars;
 use crate::map::Map;
 
@@ -107,6 +107,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let typed_chars = TypedChars::attach(&mut window);
     let mut console = Console::default();
+    let mut cheats = Cheats::default();
     let mut debug = DebugDraw::new();
     let mut entity_id_manager = EntityIdManager::new();
 
@@ -152,6 +153,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 scene: &mut scene,
                 pathfinder: &mut pathfinder,
                 entity_id_manager: &mut entity_id_manager,
+                cheats: &mut cheats,
             });
         }
 
@@ -166,23 +168,44 @@ fn main() -> Result<(), Box<dyn Error>> {
             if window.is_key_down(Key::Down)  { turn.y -= 1.0; }
             player.turn(turn.x * TURN_SPEED * dt, turn.y * TURN_SPEED * dt);
 
-            // Walk
+            // Move
             let mut input = DVec2::ZERO;
             if window.is_key_down(Key::W) { input.y += 1.0; }
             if window.is_key_down(Key::S) { input.y -= 1.0; }
             if window.is_key_down(Key::D) { input.x += 1.0; }
             if window.is_key_down(Key::A) { input.x -= 1.0; }
-            player.walk(input, dt);
 
-            // Jump
-            if window.is_key_down(Key::Space) { player.jump(); }
+            if cheats.noclip {
+                const FLY_SPEED: f64 = 10.0;
+                const FAST_MULT: f64 = 2.0;
+
+                let speed = if window.is_key_down(Key::LeftShift) {
+                    FLY_SPEED * FAST_MULT
+                } else {
+                    FLY_SPEED
+                };
+
+                let mut vertical = 0.0;
+                if window.is_key_down(Key::Space)    { vertical += 1.0; }
+                if window.is_key_down(Key::LeftCtrl) { vertical -= 1.0; }
+                player.fly(input, vertical, speed, dt);
+            } else {
+                player.walk(input, dt);
+                if window.is_key_down(Key::Space) { player.jump(); }
+            }
         }
 
-        let creature_capsules: Vec<(DVec3, Capsule)> = creatures
-            .iter()
-            .map(|c| (c.motion.position, c.hitbox()))
-            .collect();
-        player.update(&scene, &creature_capsules, dt);
+        if !cheats.noclip {
+            let creature_capsules: Vec<(DVec3, Capsule)> = creatures
+                .iter()
+                .map(|c| (c.motion.position, c.hitbox()))
+                .collect();
+            player.update(&scene, &creature_capsules, dt);
+        }
+        else {
+            player.update_sight_targets(&scene);
+        }
+
         let camera = player.camera(half_w, half_h);
 
         // Creatures
@@ -216,7 +239,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
 
         // Render
-        render(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera, &scene);
+        render(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera, &scene, &cheats);
         debug.draw(&mut render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &camera);
 
         upscale(&render_buffer, RENDER_WIDTH, RENDER_HEIGHT, &mut overlay_buffer, RENDER_TO_OVERLAY);

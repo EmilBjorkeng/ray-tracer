@@ -19,7 +19,15 @@ tp [id] <x> <y> <z>     teleport to a position
 tpr [id] <x> <y> <z>    teleport relative to you
 map <name>              load a map
 entities                list all entities and their ids
-debug [names]           toggle: stats, creatures, nodes, grid, bvh, all (1-5), or off (0)";
+debug [names]           toggle: stats, creatures, nodes, grid, bvh, all (1-5), or off (0)
+fullbright              toggle full brightness (ignore lighting)
+noclip                  toggle flying through walls";
+
+#[derive(Debug, Default)]
+pub struct Cheats {
+    pub noclip: bool,
+    pub fullbright: bool,
+}
 
 pub struct CommandContext<'a> {
     pub console: &'a mut Console,
@@ -29,6 +37,7 @@ pub struct CommandContext<'a> {
     pub scene: &'a mut Scene,
     pub pathfinder: &'a mut Pathfinder,
     pub entity_id_manager: &'a mut EntityIdManager,
+    pub cheats: &'a mut Cheats,
 }
 
 impl CommandContext<'_> {
@@ -44,7 +53,7 @@ impl CommandContext<'_> {
 }
 
 // Suggestions
-pub const COMMANDS: &[&str] = &["clear", "debug", "entities", "help", "map", "tp", "tpr"];
+pub const COMMANDS: &[&str] = &["help", "clear", "tp", "tpr", "map", "entities", "debug", "fullbright", "noclip"];
 pub const DEBUG_MODES: &[&str] = &["off", "stats", "creatures", "nodes", "grid", "bvh", "all"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -58,6 +67,8 @@ pub enum Command {
     Debug,
     DebugOff,
     DebugToggle(DebugFlags),
+    FullBright,
+    NoClip,
 }
 
 impl FromStr for Command {
@@ -102,6 +113,13 @@ impl FromStr for Command {
             ["debug", names @ ..] => parse_debug_flags(names)
                 .map(Command::DebugToggle)
                 .ok_or_else(|| DEBUG_USAGE.into()),
+
+            // Cheats
+            ["fullbright"] => Ok(Command::FullBright),
+            ["fullbright", ..] => Err("usage: fullbright".into()),
+
+            ["noclip"] => Ok(Command::NoClip),
+            ["noclip", ..] => Err("usage: noclip".into()),
 
             _ => Err(format!("unknown command: {line} (try help)")),
         }
@@ -177,6 +195,16 @@ impl Command {
             Command::DebugToggle(flags) => {
                 ctx.debug.debug_flags.toggle(flags);
                 print_debug_flags(ctx.console, ctx.debug.debug_flags);
+            }
+            Command::FullBright => {
+                ctx.cheats.fullbright = !ctx.cheats.fullbright;
+                let state = if ctx.cheats.fullbright { "on" } else { "off" };
+                ctx.console.print(&format!("fullbright {state}"));
+            }
+            Command::NoClip => {
+                ctx.cheats.noclip = !ctx.cheats.noclip;
+                let state = if ctx.cheats.noclip { "on" } else { "off" };
+                ctx.console.print(&format!("noclip {state}"));
             }
         }
     }
