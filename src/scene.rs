@@ -67,6 +67,10 @@ impl Scene {
         Self { static_objects, static_bvh, dynamic_objects, lights, directional_light }
     }
 
+    pub fn remove_group(&mut self, index: usize) {
+        self.dynamic_objects[index] = DynamicObject::new(Vec::new());
+    }
+
     pub fn closest_hit_filtered(&self, ray: &Ray, t_min: f64, t_max: f64, skip: impl Fn(&Object) -> bool) -> Option<(SurfaceHit, &Object)> {
         let inv_dir = ray.direction.recip();
         let mut closest = t_max;
@@ -116,6 +120,7 @@ impl Scene {
         })
     }
 
+    #[allow(dead_code)]
     pub fn any_hit(&self, ray: &Ray, t_min: f64, t_max: f64, mask: Visibility) -> bool {
         self.any_hit_filtered(ray, t_min, t_max, |obj| !obj.visibility.intersects(mask))
     }

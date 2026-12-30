@@ -40,7 +40,7 @@ fn candidates(previous: &[&str]) -> Vec<String> {
         [] => to_strings(COMMANDS),
         ["map"] => available_maps(),
         ["debug"] => to_strings(DEBUG_MODES),
-        ["tp" | "tpr"] => used_ids().iter().map(|id| id.to_string()).collect(),
+        ["tp" | "tpr" | "kill"] => used_ids().iter().map(|id| id.to_string()).collect(),
         _ => Vec::new(),
     }
 }
@@ -50,6 +50,7 @@ fn hint(previous: &[&str]) -> Option<&'static str> {
         ["map"] => Some("<map>"),
         ["debug"] => Some("[mode]"),
         ["tp" | "tpr"] => Some("[id]"),
+        ["kill"] => Some("<id>"),
         _ => None,
     }
 }

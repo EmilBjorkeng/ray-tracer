@@ -9,7 +9,7 @@ use crate::player::Player;
 use crate::physics::{self, Capsule, GRAVITY, MAX_SLOPE_COS, MAX_SUBSTEPS};
 use crate::pathfinding::{PathFollower, Pathfinder};
 use crate::body::{Body, BodyPlan, Pose};
-use crate::entity::EntityId;
+use crate::entity::{EntityId, EntityIdManager};
 use crate::sight::{Eyesight, SightTarget, light_targets, visibility};
 
 #[allow(dead_code)]
@@ -90,6 +90,11 @@ impl Creature {
             },
             path: PathFollower::default(),
         }
+    }
+
+    pub fn despawn(self, scene: &mut Scene, ids: &mut EntityIdManager) {
+        scene.remove_group(self.group);
+        ids.release(self.id);
     }
 
     pub fn update(&mut self, scene: &mut Scene, senses: &Senses) {

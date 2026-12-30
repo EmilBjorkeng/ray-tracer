@@ -10,7 +10,7 @@ use crate::scene::Scene;
 use crate::pathfinding::Pathfinder;
 use crate::entity::{EntityId, EntityIdManager};
 
-pub const DEBUG_USAGE: &str = "usage: debug [off | all | stats | creatures | nodes | grid | bvh]... or [0-5]...";
+pub const DEBUG_USAGE: &str = "usage: debug [off | stats | creatures | nodes | grid | bvh | all] or [0-5]";
 
 pub const HELP_TEXT: &str = "\
 help                    show this list
@@ -19,6 +19,7 @@ tp [id] <x> <y> <z>     teleport to a position
 tpr [id] <x> <y> <z>    teleport relative to you
 map <name>              load a map
 entities                list all entities and their ids
+kill <id>               kills a spesific entity
 debug [names]           toggle: stats, creatures, nodes, grid, bvh, all (1-5), or off (0)
 fullbright              toggle full brightness (ignore lighting)
 noclip                  toggle flying through walls";
@@ -53,7 +54,7 @@ impl CommandContext<'_> {
 }
 
 // Suggestions
-pub const COMMANDS: &[&str] = &["help", "clear", "tp", "tpr", "map", "entities", "debug", "fullbright", "noclip"];
+pub const COMMANDS: &[&str] = &["help", "clear", "tp", "tpr", "map", "entities", "kill", "debug", "fullbright", "noclip"];
 pub const DEBUG_MODES: &[&str] = &["off", "stats", "creatures", "nodes", "grid", "bvh", "all"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +65,7 @@ pub enum Command {
     TeleportRelative { id: Option<EntityId>, dx: f64, dy: f64, dz: f64 },
     Map { name: String },
     Entities,
+    Kill { id: EntityId },
     Debug,
     DebugOff,
     DebugToggle(DebugFlags),
@@ -106,6 +108,10 @@ impl FromStr for Command {
             // List entities
             ["entities"] => Ok(Command::Entities),
             ["entities", ..] => Err("usage: entities".into()),
+
+            // Kills an entity
+            ["kill", id] => Ok(Command::Kill { id: parse_id(id)? }),
+            ["kill", ..] => Err("usage: kill <id>".into()),
 
             // Debug
             ["debug"] => Ok(Command::Debug),
@@ -182,6 +188,17 @@ impl Command {
                     lines.push(format!("{}: {} ({:.1} {:.1} {:.1})", creature.id, creature.name, p.x, p.y, p.z));
                 }
                 ctx.console.print(&lines.join("\n"));
+            }
+            Command::Kill { id } => {
+                if id == ctx.player.id {
+                    ctx.console.print("can't kill the player");
+                } else if let Some(index) = ctx.creatures.iter().position(|c| c.id == id) {
+                    let creature = ctx.creatures.remove(index);
+                    ctx.console.print(&format!("killed {} (id {})", creature.name, creature.id));
+                    creature.despawn(ctx.scene, ctx.entity_id_manager);
+                } else {
+                    ctx.console.print(&format!("no entity with the id {id}"));
+                }
             }
             Command::Debug => {
                 let flags = if ctx.debug.enabled() { DebugFlags::empty() } else { DebugFlags::STATS | DebugFlags::CREATURES };
