@@ -316,23 +316,34 @@ impl PathFollower {
 }
 
 fn surfaces_at(scene: &Scene, xz: DVec2, top: f64) -> Vec<(f64, f64)> {
-    let origin = DVec3::new(xz.x, top, xz.y);
+    let xz = xz + DVec2::new(1.1e-4, 1.7e-4);
     let direction = -DVec3::Y;
 
-    let Some((hit, _obj)) = scene.closest_hit_filtered(
-        &Ray { origin, direction }, EPS,
-        f64::INFINITY, |obj| obj.owner.is_some()
-    ) else {
-        return Vec::new();
-    };
+    let mut found = Vec::new();
+    let mut start_y = top;
 
-    let y = origin.y + direction.y * hit.t;
-    let mut found = surfaces_at(scene, xz, y - 1e-3);
+    loop {
+        let origin = DVec3::new(xz.x, start_y, xz.y);
+        let Some((hit, _obj)) = scene.closest_hit_filtered(
+            &Ray { origin, direction }, EPS,
+            f64::INFINITY, |obj| obj.owner.is_some()
+        ) else {
+            break;
+        };
 
-    if hit.normal.y >= MAX_SLOPE_COS {
-        found.push((y, hit.normal.y));
+        let y = start_y - hit.t;
+        // Stop on NaN, or if we are not moving down
+        if !y.is_finite() || y >= start_y {
+            break;
+        }
+
+        if hit.normal.y >= MAX_SLOPE_COS {
+            found.push((y, hit.normal.y));
+        }
+        start_y = y - 1e-3;
     }
 
+    found.reverse();
     found
 }
 
