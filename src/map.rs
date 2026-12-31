@@ -27,6 +27,7 @@ fn default_scale() -> DVec3 {
 #[derive(Debug)]
 pub enum MapError {
     NotFound(PathBuf),
+    Io { path: PathBuf, source: std::io::Error },
     Invalid(String),
 }
 
@@ -34,6 +35,7 @@ impl fmt::Display for MapError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             MapError::NotFound(path) => write!(f, "map file not found: {}", path.display()),
+            MapError::Io { path, source } => write!(f, "Could not read map {}: {source}", path.display()),
             MapError::Invalid(message) => write!(f, "{message}"),
         }
     }
@@ -96,9 +98,9 @@ pub struct Map {
 impl Map {
     pub fn load(path: impl AsRef<Path>) -> Result<Self, MapError> {
         let path = path.as_ref();
-        let text = fs::read_to_string(path).map_err(|e| match e.kind() {
+        let text = fs::read_to_string(path).map_err(|source| match source.kind() {
             ErrorKind::NotFound => MapError::NotFound(path.to_path_buf()),
-            _ => MapError::Invalid(format!("{}: {e}", path.display())),
+            _ => MapError::Io { path: path.to_path_buf(), source },
         })?;
         ron::from_str(&text).map_err(|e| MapError::Invalid(format!("{}: {e}", path.display())))
     }
