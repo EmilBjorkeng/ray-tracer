@@ -54,20 +54,20 @@ impl Console {
         self.output.clear();
     }
 
-    pub fn handle_input(&mut self, window: &Window, typed: &str) -> Option<Command> {
+    pub fn handle_input(&mut self, window: &Window, typed: &str) -> Vec<Command> {
         if window.is_key_pressed(CONSOLE_KEY, KeyRepeat::No) {
             self.open = !self.open;
-            return None;
+            return Vec::new();
         }
         if !self.open {
-            return None;
+            return Vec::new();
         }
 
         for c in typed.chars() {
             self.input.insert(c);
         }
 
-        let mut command = None;
+        let mut commands = Vec::new();
         for key in window.get_keys_pressed(KeyRepeat::Yes) {
             self.suggestion.clear();
             self.hint = None;
@@ -82,19 +82,75 @@ impl Console {
                 Key::Up => self.history_up(),
                 Key::Down => self.history_down(),
                 Key::Tab => self.autocomplete(),
-                Key::Enter | Key::NumPadEnter => {
-                    if command.is_none() {
-                        command = self.submit();
-                    }
-                }
+                Key::Enter | Key::NumPadEnter => commands.extend(self.submit()),
                 _ => {}
             }
         }
-        command
+        commands
+    }
+
+    fn submit(&mut self) -> Vec<Command> {
+        self.history_cursor = None;
+
+        let line = self.input.take();
+        let line = line.trim();
+        if line.is_empty() {
+            return Vec::new();
+        }
+        self.echo(line);
+
+        // Don't store the same command twice in a row
+        if self.command_history.last().map(String::as_str) != Some(line) {
+            self.command_history.push(line.to_string());
+        }
+        self.parse(line)
+    }
+
+    fn echo(&mut self, line: &str) {
+        if !self.output.is_empty() {
+            self.push_line("");
+        }
+        self.push_line(&format!("{PROMPT}{line}"));
+    }
+
+    fn parse(&mut self, line: &str) -> Vec<Command> {
+        let mut commands = Vec::new();
+        for part in split_commands(line) {
+            match part.parse::<Command>() {
+                Ok(command) => commands.push(command),
+                Err(message) => self.print(&message),
+            }
+        }
+        commands
+    }
+
+    fn history_up(&mut self) {
+        if self.command_history.is_empty() {
+            return;
+        }
+        let index = match self.history_cursor {
+            Some(i) => i.saturating_sub(1),
+            None => self.command_history.len() - 1,
+        };
+        self.history_cursor = Some(index);
+        self.input.set(self.command_history[index].clone());
+    }
+
+    fn history_down(&mut self) {
+        let Some(index) = self.history_cursor else {
+            return;
+        };
+        if let Some(line) = self.command_history.get(index + 1) {
+            self.history_cursor = Some(index + 1);
+            self.input.set(line.clone());
+        } else {
+            self.history_cursor = None;
+            self.input.take();
+        }
     }
 
     fn autocomplete(&mut self) {
-        let typed = self.input.before_cursor();
+        let typed = last_command(self.input.before_cursor());
         let completion = complete(typed);
         let rest = completion.line.strip_prefix(typed).unwrap_or("");
 
@@ -159,75 +215,56 @@ impl Console {
             }
         }
     }
-
-    fn submit(&mut self) -> Option<Command> {
-        self.history_cursor = None;
-
-        let line = self.input.take();
-        let line = line.trim();
-        if line.is_empty() {
-            return None;
-        }
-
-        if !self.output.is_empty() {
-            self.push_line("");
-        }
-        self.push_line(&format!("{PROMPT}{line}"));
-
-        // Don't store the same command twice in a row
-        if self.command_history.last().map(String::as_str) != Some(line) {
-            self.command_history.push(line.to_string());
-        }
-
-        match line.parse::<Command>() {
-            Ok(command) => Some(command),
-            Err(message) => {
-                self.print(&message);
-                None
-            }
-        }
-    }
-
-    fn history_up(&mut self) {
-        if self.command_history.is_empty() {
-            return;
-        }
-        let index = match self.history_cursor {
-            Some(i) => i.saturating_sub(1),
-            None => self.command_history.len() - 1,
-        };
-        self.history_cursor = Some(index);
-        self.input.set(self.command_history[index].clone());
-    }
-
-    fn history_down(&mut self) {
-        let Some(index) = self.history_cursor else {
-            return;
-        };
-        if let Some(line) = self.command_history.get(index + 1) {
-            self.history_cursor = Some(index + 1);
-            self.input.set(line.clone());
-        } else {
-            self.history_cursor = None;
-            self.input.take();
-        }
-    }
 }
 
-    fn wrap(text: &str, columns: usize) -> Vec<&str> {
-        let columns = columns.max(1);
-        let mut lines = Vec::new();
-        let mut rest = text;
+fn wrap(text: &str, columns: usize) -> Vec<&str> {
+    let columns = columns.max(1);
+    let mut lines = Vec::new();
+    let mut rest = text;
 
-        while let Some((limit, next)) = rest.char_indices().nth(columns) {
-            let end = if next == ' ' {
-                limit
-            } else {
-                rest[..limit].rfind(' ').filter(|&i| i > 0).unwrap_or(limit)
-            };
-            lines.push(&rest[..end]);
-            rest = rest[end..].trim_start_matches(' ');
-        }
-        lines.push(rest);
-        lines
+    while let Some((limit, next)) = rest.char_indices().nth(columns) {
+        let end = if next == ' ' {
+            limit
+        } else {
+            rest[..limit].rfind(' ').filter(|&i| i > 0).unwrap_or(limit)
+        };
+        lines.push(&rest[..end]);
+        rest = rest[end..].trim_start_matches(' ');
     }
+    lines.push(rest);
+    lines
+}
+
+fn split_raw(line: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut start, mut in_quotes, mut escaped) = (0, false, false);
+    for (i, c) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' if in_quotes => escaped = true,
+            '"' => in_quotes = !in_quotes,
+            ';' if !in_quotes => {
+                parts.push(&line[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&line[start..]);
+    parts
+}
+
+fn split_commands(line: &str) -> Vec<&str> {
+    split_raw(line)
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+fn last_command(text: &str) -> &str {
+    split_raw(text).last().copied().unwrap_or("").trim_start()
+}

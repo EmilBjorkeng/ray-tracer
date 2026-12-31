@@ -111,11 +111,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let player_view_fov = 2.0 * (half_w * VIEW_MARGIN).atan();
 
     let typed_chars = TypedChars::attach(&mut window);
+    let paths = Paths::new(APP_NAME, base_dir().join("assets"))?;
+
     let mut console = Console::default();
     let mut cheats = Cheats::default();
     let mut debug = DebugDraw::new();
 
-    let paths = Paths::new(APP_NAME, base_dir().join("assets"))?;
     let map = Map::load(paths.assets.join("maps/debug1.ron"))
         .unwrap_or_else(|e| panic!("{e}"));
     let mut scene = map.to_scene().unwrap_or_else(|e| panic!("{e}"));
@@ -152,7 +153,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         let typed = typed_chars.take();
 
-        if let Some(command) = console.handle_input(&window, &typed) {
+        for command in console.handle_input(&window, &typed) {
             command.execute(CommandContext {
                 console: &mut console,
                 player: &mut player,
