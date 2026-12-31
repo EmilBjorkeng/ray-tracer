@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 bitflags = "2.13.2"
+directories = "6.0.0"
 font8x8 = "0.3.1"
 glam = { version = "0.34.3", features = ["serde"] }
 image = "0.25.10"

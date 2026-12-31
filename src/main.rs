@@ -27,6 +27,7 @@ mod entity;
 mod console;
 mod sight;
 mod map;
+mod paths;
 
 use crate::render::render;
 #[allow(unused_imports)]
@@ -40,6 +41,10 @@ use crate::console::Console;
 use crate::console::command::{CommandContext, Cheats};
 use crate::console::text_input::TypedChars;
 use crate::map::Map;
+use crate::paths::{Paths, base_dir};
+
+const APP_NAME: &str = "ray-tracer";
+const WINDOW_TITLE: &str = "Ray tracer";
 
 const RENDER_WIDTH: usize = 320;
 const RENDER_HEIGHT: usize = 180;
@@ -95,7 +100,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         scale: Scale::X1,
         ..WindowOptions::default()
     };
-    let mut window = Window::new("Ray tracer", DISPLAY_WIDTH, DISPLAY_HEIGHT, options)
+    let mut window = Window::new(WINDOW_TITLE, DISPLAY_WIDTH, DISPLAY_HEIGHT, options)
         .expect("could not open window");
     window.set_target_fps(60);
 
@@ -109,10 +114,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut console = Console::default();
     let mut cheats = Cheats::default();
     let mut debug = DebugDraw::new();
-    let mut entity_id_manager = EntityIdManager::new();
 
-    let map = Map::load("maps/debug1.ron").unwrap_or_else(|e| panic!("{e}"));
+    let paths = Paths::new(APP_NAME, base_dir().join("assets"))?;
+    let map = Map::load(paths.assets.join("maps/debug1.ron"))
+        .unwrap_or_else(|e| panic!("{e}"));
     let mut scene = map.to_scene().unwrap_or_else(|e| panic!("{e}"));
+
+    let mut entity_id_manager = EntityIdManager::new();
     let mut player = map.player.build(entity_id_manager.next());
     let mut creatures: Vec<Creature> = map.creatures
         .iter()
