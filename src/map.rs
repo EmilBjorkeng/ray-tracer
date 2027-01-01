@@ -18,7 +18,7 @@ use crate::player::Player;
 use crate::creature::simple::SimpleCreature;
 use crate::pathfinding::Pathfinder;
 
-pub const MAP_DIR: &str = "maps";
+pub const MAP_DIR: &str = "assets/maps";
 
 fn default_scale() -> DVec3 {
     DVec3::ONE
