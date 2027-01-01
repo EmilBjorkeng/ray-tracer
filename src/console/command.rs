@@ -1,7 +1,9 @@
 use std::str::FromStr;
 use glam::DVec3;
+use minifb::Key;
 
 use crate::console::Console;
+use crate::console::bindings::{Bindings, key_from_name, key_name};
 use crate::creature::Creature;
 use crate::debug::{DebugDraw, DebugFlags};
 use crate::player::Player;
@@ -15,14 +17,24 @@ pub const DEBUG_USAGE: &str = "usage: debug [off | stats | creatures | nodes | g
 pub const HELP_TEXT: &str = "\
 help                    show this list
 clear                   clear the console
+bind <key> <command>    run a command with a key, use \"a; b\" for several commands
+unbind <key>            remove a key's binding
+bindings                list all key bindings
 tp [id] <x> <y> <z>     teleport to a position
 tpr [id] <x> <y> <z>    teleport relative to you
 map <name>              load a map
 entities                list all entities and their ids
-kill <id>               kills a spesific entity
+kill <id>               kill a specific entity
 debug [names]           toggle: stats, creatures, nodes, grid, bvh, all (1-5), or off (0)
 fullbright              toggle full brightness (ignore lighting)
 noclip                  toggle flying through walls";
+
+// Suggestions
+pub const COMMANDS: &[&str] = &[
+    "help", "clear", "bind", "unbind", "bindings", "tp", "tpr", "map",
+    "entities", "kill", "debug", "fullbright", "noclip"
+];
+pub const DEBUG_MODES: &[&str] = &["off", "stats", "creatures", "nodes", "grid", "bvh", "all"];
 
 #[derive(Debug, Default)]
 pub struct Cheats {
@@ -32,6 +44,7 @@ pub struct Cheats {
 
 pub struct CommandContext<'a> {
     pub console: &'a mut Console,
+    pub bindings: &'a mut Bindings,
     pub player: &'a mut Player,
     pub creatures: &'a mut Vec<Creature>,
     pub debug: &'a mut DebugDraw,
@@ -53,14 +66,25 @@ impl CommandContext<'_> {
     }
 }
 
-// Suggestions
-pub const COMMANDS: &[&str] = &["help", "clear", "tp", "tpr", "map", "entities", "kill", "debug", "fullbright", "noclip"];
-pub const DEBUG_MODES: &[&str] = &["off", "stats", "creatures", "nodes", "grid", "bvh", "all"];
+#[derive(Debug, Clone, PartialEq)]
+pub enum ParseError {
+    Usage(&'static str),
+    Invalid(String),
+}
+
+impl From<String> for ParseError {
+    fn from(message: String) -> Self {
+        Self::Invalid(message)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Help,
     Clear,
+    Bind { key: Key, command: String  },
+    Unbind { key: Key },
+    Bindings,
     Teleport { id: Option<EntityId>, x: f64, y: f64, z: f64 },
     TeleportRelative { id: Option<EntityId>, dx: f64, dy: f64, dz: f64 },
     Map { name: String },
@@ -74,16 +98,28 @@ pub enum Command {
 }
 
 impl FromStr for Command {
-    type Err = String;
+    type Err = ParseError;
 
     fn from_str(line: &str) -> Result<Self, Self::Err> {
-        let parts: Vec<&str> = line.split_whitespace().collect();
+        let tokens = tokenize(line)?;
+        let parts: Vec<&str> = tokens.iter().map(String::as_str).collect();
 
         match parts.as_slice() {
             ["help"] => Ok(Command::Help),
-            ["help", ..] => Err("usage: help".into()),
+            ["help", ..] => Err(ParseError::Usage("usage: help")),
             ["clear"] => Ok(Command::Clear),
-            ["clear", ..] => Err("usage: clear".into()),
+            ["clear", ..] => Err(ParseError::Usage("usage: clear")),
+
+            // Binding
+            ["bind", key, command] => Ok(Command::Bind {
+                key: parse_key(key)?,
+                command: command.to_string(),
+            }),
+            ["bind", ..] => Err(ParseError::Usage("usage: bind <key> \"<command>\"")),
+            ["unbind", key] => Ok(Command::Unbind { key: parse_key(key)? }),
+            ["unbind", ..] => Err(ParseError::Usage("usage: unbind <key>")),
+            ["bindings"] => Ok(Command::Bindings),
+            ["bindings", ..] => Err(ParseError::Usage("usage: bindings")),
 
             // Teleport
             ["tp", x, y, z] => Ok(Command::Teleport {
@@ -92,51 +128,75 @@ impl FromStr for Command {
             ["tp", id, x, y, z] => Ok(Command::Teleport {
                 id: Some(parse_id(id)?), x: parse_coord(x)?, y: parse_coord(y)?, z: parse_coord(z)?,
             }),
-            ["tp", ..] => Err("usage: tp [id] <x> <y> <z>".into()),
+            ["tp", ..] => Err(ParseError::Usage("usage: tp [id] <x> <y> <z>")),
             ["tpr", x, y, z] => Ok(Command::TeleportRelative {
                 id: None, dx: parse_coord(x)?, dy: parse_coord(y)?, dz: parse_coord(z)?,
             }),
             ["tpr", id, x, y, z] => Ok(Command::TeleportRelative {
                 id: Some(parse_id(id)?), dx: parse_coord(x)?, dy: parse_coord(y)?, dz: parse_coord(z)?,
             }),
-            ["tpr", ..] => Err("usage: tpr [id] <x> <y> <z>".into()),
+            ["tpr", ..] => Err(ParseError::Usage("usage: tpr [id] <x> <y> <z>")),
 
             // Load into a different map
             ["map", name] => Ok(Command::Map { name: name.to_string() }),
-            ["map", ..] => Err("usage: map <name>".into()),
+            ["map", ..] => Err(ParseError::Usage("usage: map <name>")),
 
             // List entities
             ["entities"] => Ok(Command::Entities),
-            ["entities", ..] => Err("usage: entities".into()),
+            ["entities", ..] => Err(ParseError::Usage("usage: entities")),
 
             // Kills an entity
             ["kill", id] => Ok(Command::Kill { id: parse_id(id)? }),
-            ["kill", ..] => Err("usage: kill <id>".into()),
+            ["kill", ..] => Err(ParseError::Usage("usage: kill <id>")),
 
             // Debug
             ["debug"] => Ok(Command::Debug),
             ["debug", "0" | "off"] => Ok(Command::DebugOff),
             ["debug", names @ ..] => parse_debug_flags(names)
                 .map(Command::DebugToggle)
-                .ok_or_else(|| DEBUG_USAGE.into()),
+                .ok_or(ParseError::Usage(DEBUG_USAGE)),
 
             // Cheats
             ["fullbright"] => Ok(Command::FullBright),
-            ["fullbright", ..] => Err("usage: fullbright".into()),
+            ["fullbright", ..] => Err(ParseError::Usage("usage: fullbright")),
 
             ["noclip"] => Ok(Command::NoClip),
-            ["noclip", ..] => Err("usage: noclip".into()),
+            ["noclip", ..] => Err(ParseError::Usage("usage: noclip")),
 
-            _ => Err(format!("unknown command: {line} (try help)")),
+            _ => Err(ParseError::Invalid(format!("unknown command: {line} (try help)"))),
         }
     }
 }
 
 impl Command {
-    pub fn execute(self, mut ctx: CommandContext<'_>) {
+    pub fn execute(self, ctx: &mut CommandContext) {
         match self {
             Command::Help => ctx.console.print(HELP_TEXT),
             Command::Clear => ctx.console.clear(),
+            Command::Bind { key, command } => {
+                ctx.console.print(&format!("bound {} to \"{command}\"", key_name(key).unwrap()));
+                ctx.bindings.bind(key, command);
+            }
+            Command::Unbind { key } => {
+                let name = key_name(key).unwrap();
+                if ctx.bindings.unbind(key) {
+                    ctx.console.print(&format!("unbound {name}"));
+                } else {
+                    ctx.console.print(&format!("{name} is not bound"));
+                }
+            }
+            Command::Bindings => {
+                let lines: Vec<String> = ctx.bindings
+                    .list()
+                    .iter()
+                    .map(|(key, command)| format!("{key:<10} {command}"))
+                    .collect();
+                if lines.is_empty() {
+                    ctx.console.print("no bindings");
+                } else {
+                    ctx.console.print(&lines.join("\n"));
+                }
+            }
             Command::Teleport { id, x, y, z } => {
                 let target = id.unwrap_or(ctx.player.id);
                 match ctx.body_mut(target) {
@@ -259,6 +319,10 @@ fn parse_id(s: &str) -> Result<EntityId, String> {
         .map_err(|_| format!("invalid id: {s}"))
 }
 
+fn parse_key(s: &str) -> Result<Key, String> {
+    key_from_name(s).ok_or_else(|| format!("unknown key: {s}"))
+}
+
 fn parse_debug_flags(names: &[&str]) -> Option<DebugFlags> {
     let mut flags = DebugFlags::empty();
     for name in names {
@@ -273,4 +337,41 @@ fn parse_debug_flags(names: &[&str]) -> Option<DebugFlags> {
         };
     }
     Some(flags)
+}
+
+fn tokenize(line: &str) -> Result<Vec<String>, String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_token = false;
+    let mut in_quotes = false;
+    let mut chars = line.chars();
+
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                in_quotes = !in_quotes;
+                in_token = true;
+            }
+            // \" and \\ inside quotes
+            '\\' if in_quotes => current.extend(chars.next()),
+            c if c.is_whitespace() && !in_quotes => {
+                if in_token {
+                    tokens.push(std::mem::take(&mut current));
+                    in_token = false;
+                }
+            }
+            c => {
+                current.push(c);
+                in_token = true;
+            }
+        }
+    }
+
+    if in_quotes {
+        return Err("missing closing quote".into());
+    }
+    if in_token {
+        tokens.push(current);
+    }
+    Ok(tokens)
 }

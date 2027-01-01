@@ -3,11 +3,12 @@ use std::collections::VecDeque;
 pub mod command;
 pub mod text_input;
 pub mod completion;
+pub mod bindings;
 
 use glam::{IVec2, USizeVec2};
 use minifb::{Key, KeyRepeat, Window};
 
-use crate::console::command::Command;
+use crate::console::command::{Command, ParseError};
 use crate::overlay::{Anchor, Overlay, TextStyle, GLYPH_SIZE, LINE_HEIGHT};
 use crate::console::text_input::TextInput;
 use crate::console::completion::complete;
@@ -89,6 +90,7 @@ impl Console {
         commands
     }
 
+    /// Echoes the input line, saves it in history and returns its parsed commands
     fn submit(&mut self) -> Vec<Command> {
         self.history_cursor = None;
 
@@ -113,13 +115,44 @@ impl Console {
         self.push_line(&format!("{PROMPT}{line}"));
     }
 
-    fn parse(&mut self, line: &str) -> Vec<Command> {
+    /// Parses a line into commands, and prints any errors
+    pub fn parse(&mut self, line: &str) -> Vec<Command> {
         let mut commands = Vec::new();
         for part in split_commands(line) {
             match part.parse::<Command>() {
                 Ok(command) => commands.push(command),
-                Err(message) => self.print(&message),
+                Err(ParseError::Usage(message)) => self.print(message),
+                Err(ParseError::Invalid(message)) => self.print(&message),
             }
+        }
+        commands
+    }
+
+    pub fn parse_bindings(&mut self, name: &str, text: &str) -> Vec<Command> {
+        let mut commands = Vec::new();
+        let mut errors = Vec::new();
+
+        for (index, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with("//") {
+                continue;
+            }
+            for part in split_commands(line) {
+                let message = match part.parse::<Command>() {
+                    Ok(command @ (Command::Bind { .. } | Command::Unbind { .. })) => {
+                        commands.push(command);
+                        continue;
+                    }
+                    Ok(_) => format!("only bind and unbind work here: {part}"),
+                    Err(ParseError::Usage(_)) => format!("wrong arguments: {part}"),
+                    Err(ParseError::Invalid(message)) => message,
+                };
+                errors.push(format!("  line {}: {message}", index + 1));
+            }
+        }
+
+        if !errors.is_empty() {
+            self.print(&format!("errors in {name}:\n{}", errors.join("\n")));
         }
         commands
     }
@@ -188,7 +221,6 @@ impl Console {
         }
 
         // Input field
-        let columns = panel.x.saturating_sub(PADDING * 2) / CHAR_WIDTH;
         let (text, caret) = self.input.visible(columns.saturating_sub(PROMPT.len()));
         overlay.text(Anchor::TopLeft, at(PADDING, input_y), format!("{PROMPT}{text}"), style);
 

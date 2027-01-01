@@ -1,6 +1,6 @@
 use entity::EntityIdManager;
 use glam::{DVec2, DVec3, IVec2};
-use minifb::{Key, Scale, Window, WindowOptions};
+use minifb::{Key, Scale, Window, WindowOptions, KeyRepeat};
 use std::time::Instant;
 use std::error::Error;
 // use std::path::Path;
@@ -42,9 +42,11 @@ use crate::console::command::{CommandContext, Cheats};
 use crate::console::text_input::TypedChars;
 use crate::map::Map;
 use crate::paths::{Paths, base_dir};
+use crate::console::bindings::Bindings;
 
 const APP_NAME: &str = "ray-tracer";
 const WINDOW_TITLE: &str = "Ray tracer";
+const DEFAULT_BINDINGS: &str = include_str!("../assets/config/bindings.cfg");
 
 const RENDER_WIDTH: usize = 320;
 const RENDER_HEIGHT: usize = 180;
@@ -117,6 +119,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut cheats = Cheats::default();
     let mut debug = DebugDraw::new();
 
+    let mut bindings = Bindings::new(
+        console.parse_bindings("assets/config/bindings.cfg (default bindings)", DEFAULT_BINDINGS),
+    );
+
     let map = Map::load(paths.assets.join("maps/debug1.ron"))
         .unwrap_or_else(|e| panic!("{e}"));
     let mut scene = map.to_scene().unwrap_or_else(|e| panic!("{e}"));
@@ -151,21 +157,36 @@ fn main() -> Result<(), Box<dyn Error>> {
         let dt = real_dt.min(0.1);
         let time = start.elapsed().as_secs_f64();
 
-        let typed = typed_chars.take();
+        // Commands
+        let console_was_open = console.is_open();
 
-        for command in console.handle_input(&window, &typed) {
-            command.execute(CommandContext {
-                console: &mut console,
-                player: &mut player,
-                creatures: &mut creatures,
-                debug: &mut debug,
-                scene: &mut scene,
-                pathfinder: &mut pathfinder,
-                entity_id_manager: &mut entity_id_manager,
-                cheats: &mut cheats,
-            });
+        let typed = typed_chars.take();
+        let mut commands = console.handle_input(&window, &typed);
+
+        if !console_was_open && !console.is_open() {
+            let keys = window.get_keys_pressed(KeyRepeat::No);
+            for line in bindings.pressed(&keys) {
+                commands.extend(console.parse(line));
+            }
         }
 
+        let mut command_context = CommandContext {
+            console: &mut console,
+            bindings: &mut bindings,
+            player: &mut player,
+            creatures: &mut creatures,
+            debug: &mut debug,
+            scene: &mut scene,
+            pathfinder: &mut pathfinder,
+            entity_id_manager: &mut entity_id_manager,
+            cheats: &mut cheats,
+        };
+
+        for command in commands {
+            command.execute(&mut command_context);
+        }
+
+        // Input
         if !console.is_open() {
             const TURN_SPEED: f64 = 1.5;
 
