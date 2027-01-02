@@ -15,8 +15,8 @@ const SNAP_RADIUS: i32 = 3;
 const SQRT2: f64 = std::f64::consts::SQRT_2;
 const DIRS: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
 
-const REPLAN_INTERVAL: f64 = 0.5;
-const REPLAN_GOAL_MOVED: f64 = 0.5;
+const STRAYED_RADIUS: f64 = 2.0;
+const STRAYED_HEIGHT: f64 = 1.0;
 const ARRIVE_RADIUS: f64 = 0.25;
 const SLOW_RADIUS: f64 = 1.0;
 
@@ -75,6 +75,14 @@ impl Pathfinder {
             nodes,
             column_start,
         }
+    }
+
+    pub fn node_positions(&self) -> impl ExactSizeIterator<Item = DVec3> + '_ {
+        self.nodes.iter().map(|node| node.pos)
+    }
+
+    pub fn node_pos(&self, node: usize) -> DVec3 {
+        self.nodes[node].pos
     }
 
     fn cell_of(&self, p: DVec3) -> IVec2 {
@@ -138,7 +146,7 @@ impl Pathfinder {
     }
 
     // Searching
-    fn node_near(&self, p: DVec3) -> Option<usize> {
+    pub fn node_near(&self, p: DVec3) -> Option<usize> {
         let c = self.cell_of(p);
         for r in 0..=SNAP_RADIUS {
             let mut best = None;
@@ -172,7 +180,8 @@ impl Pathfinder {
         let dz = (p.z - goal.z).abs();
         (dx + dz) + (SQRT2 - 2.0) * dx.min(dz)
     }
-    pub fn find_path(&self, from: DVec3, to: DVec3) -> Option<Vec<DVec3>> {
+
+    pub fn find_path(&self, from: DVec3, to: DVec3, extra_cost: impl Fn(usize) -> f64) -> Option<Vec<DVec3>> {
         let start = self.node_near(from)?;
         let goal = self.node_near(to)?;
         let goal_pos = self.nodes[goal].pos;
@@ -196,7 +205,7 @@ impl Pathfinder {
             closed[idx] = true;
 
             for (next, cost) in self.neighbours(idx) {
-                let ng = g[idx] + cost;
+                let ng = g[idx] + cost * (1.0 + extra_cost(next));
                 if ng < g[next] {
                     g[next] = ng;
                     came_from[next] = idx;
@@ -218,6 +227,7 @@ impl Pathfinder {
         path.reverse();
         Some(path)
     }
+
     pub fn reachable_from(&self, from: DVec3) -> Vec<DVec3> {
         let Some(start) = self.node_near(from) else {
             return Vec::new();
@@ -233,6 +243,37 @@ impl Pathfinder {
                 if !seen[next] {
                     seen[next] = true;
                     queue.push_back(next);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn travel_costs(&self, from: DVec3, extra_cost: impl Fn(usize) -> f64) -> Vec<(usize, f64)> {
+        let Some(start) = self.node_near(from) else {
+            return Vec::new();
+        };
+        let n = self.nodes.len();
+        let mut g = vec![f64::INFINITY; n];
+        let mut closed = vec![false; n];
+        let mut open = BinaryHeap::new();
+        let mut out = Vec::new();
+
+        g[start] = 0.0;
+        open.push(Open { f: 0.0, idx: start });
+
+        while let Some(Open { idx, .. }) = open.pop() {
+            if closed[idx] {
+                continue;
+            }
+            closed[idx] = true;
+            out.push((idx, g[idx]));
+
+            for (next, cost) in self.neighbours(idx) {
+                let ng = g[idx] + cost * (1.0 + extra_cost(next));
+                if ng < g[next] {
+                    g[next] = ng;
+                    open.push(Open { f: ng, idx: next });
                 }
             }
         }
@@ -261,14 +302,28 @@ impl Pathfinder {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathStatus {
+    NoPath,
+    Following,
+    Strayed,
+    Arrived,
+}
+
 #[derive(Default)]
 pub struct PathFollower {
     waypoints: VecDeque<DVec3>,
-    goal: Option<DVec3>,
-    next_replan: f64,
 }
 
 impl PathFollower {
+    pub fn set_path(&mut self, path: Vec<DVec3>) {
+        self.waypoints = path.into();
+    }
+
+    pub fn clear(&mut self) {
+        self.waypoints.clear();
+    }
+
     pub fn next_waypoint(&self) -> Option<DVec3> {
         self.waypoints.front().copied()
     }
@@ -277,19 +332,21 @@ impl PathFollower {
         self.waypoints.iter()
     }
 
-    pub fn clear(&mut self) {
-        self.waypoints.clear();
-        self.goal = None;
+    pub fn status(&self, pos: DVec3) -> PathStatus {
+        let Some(&next) = self.waypoints.front() else {
+            return PathStatus::NoPath;
+        };
+        let dist = flat(next - pos).length();
+        if dist > STRAYED_RADIUS || next.y - pos.y > STRAYED_HEIGHT {
+            PathStatus::Strayed
+        } else if self.waypoints.len() == 1 && dist < ARRIVE_RADIUS {
+            PathStatus::Arrived
+        } else {
+            PathStatus::Following
+        }
     }
 
-    pub fn steer(&mut self, pos: DVec3, goal: DVec3, pathfinder: &Pathfinder, time: f64) -> DVec3 {
-        let goal_moved = self.goal.is_none_or(|g| flat(g - goal).length() > REPLAN_GOAL_MOVED);
-        if goal_moved || time >= self.next_replan {
-            self.waypoints = pathfinder.find_path(pos, goal).map(VecDeque::from).unwrap_or_default();
-            self.goal = Some(goal);
-            self.next_replan = time + REPLAN_INTERVAL;
-        }
-
+    pub fn steer(&mut self, pos: DVec3) -> DVec3 {
         while self.waypoints.len() > 1 {
             let reached = flat(self.waypoints[0] - pos).length() < ARRIVE_RADIUS;
             let past = flat(self.waypoints[1] - pos).length() < flat(self.waypoints[1] - self.waypoints[0]).length();

@@ -7,7 +7,7 @@ use crate::scene::{Scene, View, DynamicObject};
 use crate::debug::DebugDraw;
 use crate::player::Player;
 use crate::physics::{self, Capsule, GRAVITY, MAX_SLOPE_COS, MAX_SUBSTEPS};
-use crate::pathfinding::{PathFollower, Pathfinder};
+use crate::pathfinding::{PathFollower, PathStatus, Pathfinder};
 use crate::body::{Body, BodyPlan, Pose};
 use crate::entity::{EntityId, EntityIdManager};
 use crate::sight::{Eyesight, SightTarget, light_targets, visibility};
@@ -59,10 +59,16 @@ pub struct Creature {
     pub motion: Motion,
     pub current_intent: Intent,
     path: PathFollower,
+    /// The target the current route was planned for.
+    path_goal: Option<DVec3>,
+    next_replan: f64,
 }
 
 impl Creature {
     const TURN_SHARPNESS: f64 = 10.0;
+    const REPLAN_INTERVAL: f64 = 0.5;
+    const REPLAN_GOAL_MOVED: f64 = 0.01;
+    const REPLAN_GOAL_JUMPED: f64 = 0.5;
 
     pub fn new(id: EntityId, name: Option<String>, mut kind: Box<dyn CreatureKind>, scene: &mut Scene, position: DVec3) -> Self {
         let name = name.unwrap_or_else(|| format!("{}_{id}", kind.name()));
@@ -86,9 +92,11 @@ impl Creature {
             current_intent: Intent {
                 target: None,
                 move_dir: DVec3::ZERO,
-                look_at: None
+                look_at: None,
             },
             path: PathFollower::default(),
+            path_goal: None,
+            next_replan: 0.0,
         }
     }
 
@@ -104,8 +112,29 @@ impl Creature {
         let group = &mut scene.dynamic_objects[self.group];
         self.body.write(&mut group.objects, self.motion.position);
         group.refresh();
-    
+
         light_targets(self.body.sight_targets_mut(), self.motion.position, scene, |obj| obj.owner == Some(self.id));
+    }
+
+    /// Plans a new route if needed and returns the direction to move in.
+    fn follow_path(&mut self, goal: DVec3, senses: &Senses) -> DVec3 {
+        let pos = self.motion.position;
+        let goal_shift = self.path_goal.map_or(f64::INFINITY, |g| g.distance(goal));
+        let lost = matches!(self.path.status(pos), PathStatus::NoPath | PathStatus::Strayed);
+        let due = senses.time >= self.next_replan;
+
+        // A large target change cannot wait, everything else is rate limited
+        if goal_shift > Self::REPLAN_GOAL_JUMPED
+            || (due && (goal_shift > Self::REPLAN_GOAL_MOVED || lost))
+        {
+            match senses.pathfinder.find_path(pos, goal, |_| 0.0) {
+                Some(path) => self.path.set_path(path),
+                None => self.path.clear(),
+            }
+            self.path_goal = Some(goal);
+            self.next_replan = senses.time + Self::REPLAN_INTERVAL;
+        }
+        self.path.steer(pos)
     }
 
     pub fn step(&mut self, scene: &Scene, senses: &Senses) {
@@ -113,12 +142,15 @@ impl Creature {
 
         match self.current_intent.target {
             Some(goal) => {
-                self.current_intent.move_dir = self.path.steer(self.motion.position, goal, senses.pathfinder, senses.time);
+                self.current_intent.move_dir = self.follow_path(goal, senses);
                 if self.current_intent.look_at.is_none() {
                     self.current_intent.look_at = self.path.next_waypoint();
                 }
             }
-            None => self.path.clear(),
+            None => {
+                self.path.clear();
+                self.path_goal = None;
+            }
         }
 
         let walk = self.current_intent.move_dir.clamp_length_max(1.0) * self.kind.max_speed();

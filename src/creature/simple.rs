@@ -123,7 +123,7 @@ impl CreatureKind for SimpleCreature {
             let arm = leg + PI; // arms swing opposite to the leg on the same side
 
             pose.bones[self.legs_upper[i]] = DQuat::from_rotation_x(0.5 * leg.sin());
-            pose.bones[self.legs_lower[i]] = DQuat::from_rotation_x(0.5 * leg.cos().max(0.0));
+            pose.bones[self.legs_lower[i]] = DQuat::from_rotation_x(0.5 * (-leg.cos()).max(0.0));
 
             pose.bones[self.arms_upper[i]] = DQuat::from_rotation_x(0.4 * arm.sin());
             pose.bones[self.arms_lower[i]] = DQuat::from_rotation_x(-0.4 * arm.cos().max(0.0));
